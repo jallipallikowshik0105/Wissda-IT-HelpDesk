@@ -1,21 +1,30 @@
 import { useEffect, useState } from 'react';
 import { PRI, TAX, VPN_STEPS } from '../lib/constants.js';
-import { noteText } from '../lib/format.js';
+import { fmt, noteText } from '../lib/format.js';
+import { api } from '../lib/api.js';
 import { OutboundBody } from './EventCard.jsx';
 import { StatePill } from './Pills.jsx';
 
 export function SettingsView({
   state,
   ui,
+  busy,
   onUiChange,
   onUpdateSettings,
   onTestConnection,
+  onOutlookSubscribe,
+  onOutlookSync,
 }) {
   const c = state.cfg;
   const [localTh, setLocalTh] = useState(c.th);
   const [localOpen, setLocalOpen] = useState(c.open);
   const [localHead, setLocalHead] = useState(c.head);
   const [localNote, setLocalNote] = useState(c.note);
+  const [outlookStatus, setOutlookStatus] = useState(null);
+
+  const refreshOutlookStatus = () => {
+    api.outlookStatus().then(setOutlookStatus).catch(() => {});
+  };
 
   useEffect(() => {
     setLocalTh(c.th);
@@ -23,6 +32,12 @@ export function SettingsView({
     setLocalHead(c.head);
     setLocalNote(c.note);
   }, [c.th, c.open, c.head, c.note]);
+
+  useEffect(() => {
+    if (ui.set === 'mail') {
+      refreshOutlookStatus();
+    }
+  }, [ui.set]);
 
   const checkboxRow = (k, title, desc) => (
     <label className="c">
@@ -77,23 +92,86 @@ export function SettingsView({
           <section className="card st">
             <div className="row sb">
               <h2>Microsoft 365 connection</h2>
-              <StatePill text="Connected (simulated)" state="Resolved" />
+              {outlookStatus?.configured ? (
+                <StatePill text="Connected (Microsoft Graph)" state="Resolved" />
+              ) : (
+                <StatePill text="Not configured" state="On hold" />
+              )}
             </div>
             <p className="mute">
-              These fields are configured via server environment variables in production.
+              Credentials are read securely from Vercel / backend environment variables
+              (<code>AZURE_TENANT_ID</code>, <code>AZURE_CLIENT_ID</code>,{' '}
+              <code>AZURE_CLIENT_SECRET</code>, <code>HELP_DESK_MAILBOX</code>).
             </p>
             <div className="cols half" style={{ gap: 14 }}>
-              {disabledField('Mailbox address', 'Help desk mailbox')}
+              {disabledField(
+                'Mailbox address',
+                outlookStatus?.mailbox || 'Set HELP_DESK_MAILBOX'
+              )}
               {disabledField('Sign-in type', 'OAuth 2.0, Microsoft Graph')}
-              {disabledField('Tenant ID', 'Set in backend/.env')}
-              {disabledField('Client ID', 'Set in backend/.env')}
-              {disabledField('Client secret', 'Set in backend/.env')}
-              {disabledField('Secret expires on', '30 Jun 2027')}
+              {disabledField(
+                'Tenant ID',
+                outlookStatus?.configured ? 'Configured in env' : 'Set AZURE_TENANT_ID'
+              )}
+              {disabledField(
+                'Client ID',
+                outlookStatus?.configured ? 'Configured in env' : 'Set AZURE_CLIENT_ID'
+              )}
+              {disabledField(
+                'Client secret',
+                outlookStatus?.configured ? '••••••••••••' : 'Set AZURE_CLIENT_SECRET'
+              )}
+              {disabledField(
+                'Real-time webhook',
+                outlookStatus?.subscriptions?.length
+                  ? `Active (expires ${fmt(Date.parse(outlookStatus.subscriptions[0].expirationDateTime))})`
+                  : 'Not enabled yet'
+              )}
             </div>
-            <p className="mute">Scopes: Mail.ReadWrite and Mail.Send</p>
-            <div>
-              <button type="button" className="b" onClick={onTestConnection}>
+            <p className="mute">
+              Scopes: <code>Mail.ReadWrite</code> and <code>Mail.Send</code> (Application
+              permissions).
+            </p>
+            {outlookStatus?.webhookUrl && (
+              <p className="mute" style={{ wordBreak: 'break-all' }}>
+                Webhook URL: <code>{outlookStatus.webhookUrl}</code>
+              </p>
+            )}
+            {outlookStatus?.error && (
+              <p style={{ color: '#B02E18', fontWeight: 600 }}>{outlookStatus.error}</p>
+            )}
+            <div className="row" style={{ gap: 8 }}>
+              <button
+                type="button"
+                className="b"
+                disabled={busy}
+                onClick={async () => {
+                  await onTestConnection();
+                  refreshOutlookStatus();
+                }}
+              >
                 Test connection
+              </button>
+              <button
+                type="button"
+                className="b p"
+                disabled={busy || !outlookStatus?.configured}
+                onClick={async () => {
+                  await onOutlookSubscribe();
+                  refreshOutlookStatus();
+                }}
+              >
+                {outlookStatus?.subscriptions?.length
+                  ? 'Renew webhook'
+                  : 'Enable real-time webhook'}
+              </button>
+              <button
+                type="button"
+                className="b"
+                disabled={busy || !outlookStatus?.configured}
+                onClick={onOutlookSync}
+              >
+                Sync inbox now
               </button>
             </div>
           </section>

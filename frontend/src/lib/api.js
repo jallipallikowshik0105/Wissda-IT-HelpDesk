@@ -40,6 +40,11 @@ export const api = {
   testConnection: () =>
     request('/settings/test', { method: 'POST' }),
 
+  outlookStatus: () => request('/outlook/status'),
+  outlookSubscribe: (webhookUrl) =>
+    request('/outlook/subscribe', { method: 'POST', body: webhookUrl ? { webhookUrl } : {} }),
+  outlookSync: () => request('/outlook/sync', { method: 'POST' }),
+
   advanceClock: (hours) =>
     request('/clock/advance', { method: 'POST', body: { hours } }),
   resetAll: () =>

@@ -1,6 +1,8 @@
 import { H, D, ME, USER, TAX, TOP, newChat } from '../constants/taxonomy.js';
 import { callGemini, jsonPayload, triageLocal } from './triageService.js';
 import { store } from './incidentStore.js';
+import { isGraphConfigured } from '../config/env.js';
+import { buildOutboundEmailHtml, sendGraphEmail } from './graphService.js';
 
 const isOpen = (x) => x.state !== 'Closed' && x.state !== 'Resolved';
 const isMissed = (x, now) => Boolean(x.miss) || (isOpen(x) && Boolean(x.due) && x.due < now);
@@ -75,19 +77,54 @@ async function addLog(state, kind, entry) {
 }
 
 async function mailOut(state, x, newEvents, e, label) {
-  pushEv(x, newEvents, state, { t: 'out', ...e });
-  await addLog(state, 'out', { s: label, w: x.caller, r: 'Sent', id: x.id });
+  const ev = { t: 'out', ...e };
+  pushEv(x, newEvents, state, ev);
+
+  let result = 'Sent';
+  // Send a real Outlook email via Microsoft Graph ONLY for incidents from real Outlook emails
+  if (x.callerEmail && isGraphConfigured) {
+    try {
+      const subject = `RE: ${x.subj} [${x.id}]`;
+      const html = buildOutboundEmailHtml({
+        callerName: x.caller,
+        incId: x.id,
+        event: ev,
+        fixHead: state.cfg.head,
+      });
+      await sendGraphEmail({
+        to: x.callerEmail,
+        subject,
+        html,
+        replyToMessageId: x.lastGraphMsgId || null,
+      });
+      result = 'Sent (Outlook)';
+    } catch (err) {
+      console.error('[Graph Send Error]', x.id, err?.message || err);
+      result = 'Failed (Outlook)';
+    }
+  }
+
+  await addLog(state, 'out', { s: label, w: x.callerEmail || x.caller, r: result, id: x.id });
 }
 
-async function createIncident(state, { subj, body, caller, ch, transcript }) {
+async function createIncident(
+  state,
+  { subj, body, caller, callerEmail = null, graphMessageId = null, ch, transcript, timestamp = null }
+) {
+  const at = timestamp != null ? Math.round(timestamp) : state.now;
+  const prevNow = state.now;
+  if (timestamp != null) state.now = Math.max(state.now, at);
+
   const x = {
     id: 'INC00' + state.next++,
     subj,
     caller,
+    callerEmail,
+    lastGraphMsgId: graphMessageId,
     ch,
     state: 'New',
-    created: state.now,
-    updated: state.now,
+    created: at,
+    updated: at,
     resp: 6e4,
     miss: false,
     err: false,
@@ -99,7 +136,7 @@ async function createIncident(state, { subj, body, caller, ch, transcript }) {
   const newEvents = [];
 
   const r = await callGemini(state.cfg, x, `${subj} ${body}`);
-  x.due = state.now + state.cfg.sla[x.pri] * H;
+  x.due = at + state.cfg.sla[x.pri] * H;
 
   pushEv(
     x,
@@ -176,12 +213,19 @@ async function createIncident(state, { subj, body, caller, ch, transcript }) {
   });
 
   await store.saveIncident(x, newEvents);
+  if (timestamp != null && state.now === prevNow) {
+    // keep current sim clock
+  }
   await store.saveMeta(state);
   return x;
 }
 
-async function applyCallerReply(state, x, b) {
+async function applyCallerReply(state, x, b, { graphMessageId = null, senderEmail = null, timestamp = null } = {}) {
   const newEvents = [];
+  if (timestamp != null) state.now = Math.max(state.now, Math.round(timestamp));
+  if (graphMessageId) x.lastGraphMsgId = graphMessageId;
+  if (senderEmail && !x.callerEmail) x.callerEmail = senderEmail;
+
   const yes =
     /\b(fixed|works|worked|working now|solved|thank)/i.test(b) &&
     !/\b(not|still|again|but|didn.?t|doesn.?t|isn.?t|won.?t|no)\b/i.test(b);
@@ -209,7 +253,12 @@ async function applyCallerReply(state, x, b) {
   }
 
   pushEv(x, newEvents, state, { t: 'in', who: x.caller, b, chip });
-  await addLog(state, 'in', { s: 'RE: ' + x.subj, w: x.caller, r: 'Linked as reply', id: x.id });
+  await addLog(state, 'in', {
+    s: 'RE: ' + x.subj,
+    w: senderEmail || x.callerEmail || x.caller,
+    r: 'Linked as reply',
+    id: x.id,
+  });
   await store.saveIncident(x, newEvents);
   return chip;
 }
@@ -342,23 +391,42 @@ export async function chatReset() {
   return { state };
 }
 
-export async function sendMail({ subject, body }) {
+export async function sendMail({
+  subject,
+  body,
+  caller = ME,
+  callerEmail = null,
+  graphMessageId = null,
+  timestamp = null,
+  allowAnyCallerLink = false,
+}) {
   const state = await store.loadState();
   const s = String(subject || '').trim();
   const b = String(body || '').trim();
   const c = state.cfg;
+  const at = timestamp != null ? Math.round(timestamp) : state.now;
   if (!s && !b) throw new Error('Write a subject or a message first.');
+
+  const isNoReplySender =
+    callerEmail && /(^|[^a-z])(no-?reply|mailer-daemon|postmaster)([^a-z]|$)/i.test(callerEmail);
 
   if (
     (c.igAuto && /^(automatic reply|auto(matic)?[- ]?reply|out of office)/i.test(s)) ||
-    (c.igNo && /^undeliverable/i.test(s))
+    (c.igNo && (/^undeliverable/i.test(s) || isNoReplySender))
   ) {
-    const ign = { s, at: state.now };
+    const ign = { s: s || '(no subject)', at };
     state.ignored.unshift(ign);
     await store.addIgnored(ign);
-    await addLog(state, 'in', { s, w: ME, r: 'Ignored, auto-reply', id: '' });
+    await addLog(state, 'in', {
+      s: s || '(no subject)',
+      w: callerEmail || caller,
+      r: isNoReplySender ? 'Ignored, no-reply' : 'Ignored, auto-reply',
+      id: '',
+    });
     return {
       state,
+      ignored: true,
+      incidentId: '',
       selectedThread: 'new',
       toast: 'Ignored. No incident was created and no reply was sent.',
     };
@@ -366,10 +434,24 @@ export async function sendMail({ subject, body }) {
 
   const matched = (s.match(/INC\d{7}/i) || [])[0];
   const old = c.link && matched && state.incs.find((x) => x.id === matched.toUpperCase());
-  if (old && old.caller === ME) {
-    await applyCallerReply(state, old, b);
+  const canLink =
+    old &&
+    (allowAnyCallerLink
+      ? !old.callerEmail ||
+        !callerEmail ||
+        old.callerEmail.toLowerCase() === callerEmail.toLowerCase()
+      : old.caller === caller);
+
+  if (canLink) {
+    await applyCallerReply(state, old, b, {
+      graphMessageId,
+      senderEmail: callerEmail,
+      timestamp,
+    });
     return {
       state,
+      linked: true,
+      incidentId: old.id,
       selectedThread: old.ch === 'Email' ? old.id : 'new',
       toast: `Added to ${old.id}. No second incident was created.`,
     };
@@ -378,13 +460,22 @@ export async function sendMail({ subject, body }) {
   const x = await createIncident(state, {
     subj: s || b.slice(0, 60),
     body: b,
-    caller: ME,
+    caller,
+    callerEmail,
+    graphMessageId,
     ch: 'Email',
+    timestamp,
   });
-  await addLog(state, 'in', { s: x.subj, w: ME, r: 'Received', id: x.id });
+  await addLog(state, 'in', {
+    s: x.subj,
+    w: callerEmail || caller,
+    r: graphMessageId ? 'Received (Outlook)' : 'Received',
+    id: x.id,
+  });
 
   return {
     state,
+    incidentId: x.id,
     selectedThread: x.id,
     toast:
       x.state === 'On hold'

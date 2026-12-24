@@ -44,7 +44,12 @@ function ensureInitialized() {
   return initPromise;
 }
 
-app.use('/api', async (_req, _res, next) => {
+app.use('/api', async (req, res, next) => {
+  // Respond instantaneously to Microsoft Graph webhook validation handshakes
+  if (req.path === '/outlook/webhook' && req.query?.validationToken) {
+    res.setHeader('Content-Type', 'text/plain');
+    return res.status(200).send(String(req.query.validationToken));
+  }
   try {
     await ensureInitialized();
     next();

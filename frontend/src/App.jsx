@@ -258,9 +258,12 @@ export default function App() {
           <SettingsView
             state={data}
             ui={ui}
+            busy={busy}
             onUiChange={patchUi}
             onUpdateSettings={(patch) => runAction(() => api.updateSettings(patch))}
             onTestConnection={() => runAction(() => api.testConnection())}
+            onOutlookSubscribe={() => runAction(() => api.outlookSubscribe())}
+            onOutlookSync={() => runAction(() => api.outlookSync())}
           />
         )}
       </main>

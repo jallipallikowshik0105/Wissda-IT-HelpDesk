@@ -52,8 +52,20 @@ Push the repository to a GitHub repo (make sure `.env` is ignored; `.gitignore` 
 3. Add **Environment Variables** in Vercel:
    - `SUPABASE_URL` = your Supabase Project URL
    - `SUPABASE_SERVICE_ROLE_KEY` = your Supabase `service_role` key
+   - `AZURE_TENANT_ID` *(for live Outlook)* = your Microsoft Entra ID Tenant ID
+   - `AZURE_CLIENT_ID` *(for live Outlook)* = your App Registration Client ID
+   - `AZURE_CLIENT_SECRET` *(for live Outlook)* = your App Registration Client Secret
+   - `HELP_DESK_MAILBOX` *(for live Outlook)* = your dedicated M365 mailbox email (e.g., `helpdesk@wissda.com`)
    - `GEMINI_API_KEY` *(optional)* = leave unset to use the built-in triage stand-in
 4. Click **Deploy**.
+
+### 4. Enable real-time Outlook emails
+1. Run the updated [`supabase/schema.sql`](./supabase/schema.sql) lines for `caller_email`, `last_graph_msg_id`, and `processed_graph_messages` in Supabase SQL Editor.
+2. In your deployed app, open **Settings -> Outlook mailbox**.
+3. Click **Test connection** to verify OAuth + Inbox access.
+4. Click **Enable real-time webhook** — Microsoft Graph will now push every new email to `/api/outlook/webhook` instantly, create/link incidents, and send formatted HTML replies directly on the same Outlook thread.
+   - `vercel.json` also schedules a daily cron at `/api/outlook/renew` (`0 6 * * *`) to auto-renew the Graph webhook subscription before its ~3-day expiry and catch up on any missed unread emails.
+   - You can also click **Sync inbox now** anytime to pull existing unread Inbox emails immediately.
 
 On the very first visit, `/api/state` automatically detects empty Supabase tables and seeds the full prototype dataset (~248 incidents, history timelines, and logs). No local `npm run seed` needed!
 

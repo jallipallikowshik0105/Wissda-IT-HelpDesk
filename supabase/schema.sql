@@ -184,6 +184,20 @@ ALTER TABLE public.logs_ai ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.logs_outbound ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.logs_runs ENABLE ROW LEVEL SECURITY;
 
+-- 11. Real Outlook (Microsoft Graph) integration support
+ALTER TABLE public.incidents
+  ADD COLUMN IF NOT EXISTS caller_email TEXT,
+  ADD COLUMN IF NOT EXISTS last_graph_msg_id TEXT;
+
+CREATE TABLE IF NOT EXISTS public.processed_graph_messages (
+  message_id          TEXT PRIMARY KEY,
+  internet_message_id TEXT,
+  incident_id         TEXT NOT NULL DEFAULT '',
+  processed_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.processed_graph_messages ENABLE ROW LEVEL SECURITY;
+
 -- Explicit grants for service_role (used by the Node.js / Vercel backend)
 GRANT USAGE ON SCHEMA public TO service_role;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;

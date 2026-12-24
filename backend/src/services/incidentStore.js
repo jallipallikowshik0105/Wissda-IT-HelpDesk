@@ -33,6 +33,8 @@ const incToRow = (x) => ({
   close_at_ms: x.closeAt != null ? Math.round(x.closeAt) : null,
   remain_ms: x.remain != null ? Math.round(x.remain) : null,
   left_ms: x.left != null ? Math.round(x.left) : null,
+  caller_email: x.callerEmail || null,
+  last_graph_msg_id: x.lastGraphMsgId || null,
 });
 
 const rowToInc = (r, ev = []) => ({
@@ -63,6 +65,8 @@ const rowToInc = (r, ev = []) => ({
   closeAt: r.close_at_ms != null ? Number(r.close_at_ms) : null,
   remain: r.remain_ms != null ? Number(r.remain_ms) : null,
   left: r.left_ms != null ? Number(r.left_ms) : null,
+  callerEmail: r.caller_email || null,
+  lastGraphMsgId: r.last_graph_msg_id || null,
   ev,
 });
 
@@ -480,10 +484,41 @@ class HelpdeskStore {
         json_text: entry.json,
       },
       out: { at_ms: Math.round(entry.at), s: entry.s, w: entry.w, r: entry.r, incident_id: entry.id || '' },
-      run: { at_ms: Math.round(entry.at), n: entry.n, c: entry.c, ids: entry.ids || '' },
+      run: { at_ms: Math.round(entry.at), n: Math.round(entry.n), c: Math.round(entry.c), ids: entry.ids || '' },
     };
 
     const { error } = await supabase.from(tableMap[kind]).insert(rowMap[kind]);
+    if (error) throw error;
+  }
+
+  async isGraphMessageProcessed(messageId) {
+    if (!messageId) return false;
+    if (this.mode === 'memory') {
+      if (!this.processedIds) this.processedIds = new Set();
+      return this.processedIds.has(messageId);
+    }
+    const { data, error } = await supabase
+      .from('processed_graph_messages')
+      .select('message_id')
+      .eq('message_id', messageId)
+      .maybeSingle();
+    if (error) throw error;
+    return Boolean(data);
+  }
+
+  async markGraphMessageProcessed({ messageId, internetMessageId = null, incidentId = '' }) {
+    if (!messageId) return;
+    if (this.mode === 'memory') {
+      if (!this.processedIds) this.processedIds = new Set();
+      this.processedIds.add(messageId);
+      return;
+    }
+    const { error } = await supabase.from('processed_graph_messages').upsert({
+      message_id: messageId,
+      internet_message_id: internetMessageId || null,
+      incident_id: incidentId || '',
+      processed_at: new Date().toISOString(),
+    });
     if (error) throw error;
   }
 }
