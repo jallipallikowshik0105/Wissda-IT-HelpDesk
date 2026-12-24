@@ -60,15 +60,21 @@ export function triageLocal(text) {
 }
 
 async function callRealGemini(model, text) {
-  const prompt = `You are an IT service desk triage assistant. Classify the user's IT issue and return ONLY valid JSON with keys:
+  const prompt = `You are a senior L1/L2 IT service desk engineer. Analyze the employee's exact issue carefully and return ONLY valid JSON with these keys:
 - category: one of ${JSON.stringify(Object.keys(TAX))}
 - subcategory: valid subcategory for that category from ${JSON.stringify(TAX)}
 - priority: one of ["Critical","High","Moderate","Low"]
-- confidence: number between 0 and 1
-- summary: concise 1-sentence summary
-- steps: array of 0 to 3 short self-service steps (empty array if confidence < 0.7 or technician needed)
+- confidence: number between 0 and 1 (use >= 0.7 ONLY when the user can realistically fix it themselves without admin rights, hardware replacement, or backend access)
+- summary: concise 1-sentence technical summary mentioning the key symptom
+- steps: array of 4 to 5 thorough, practical, tailored troubleshooting steps (empty array if confidence < 0.7 or technician action is required).
 
-Issue: ${text}`;
+Rules for writing "steps":
+- Pay attention to every specific detail the user already mentioned (e.g., if they said the power light is off, built-in keyboard works, or they already restarted).
+- Do NOT write lazy one-liners. Each step should be 1–2 clear, actionable sentences telling the user EXACTLY what to do, which menu/shortcut/setting to open (e.g., Windows + X -> Device Manager, Settings -> Bluetooth & devices, etc.), and what to check or expect.
+- Order steps from quickest check to deeper fix, ending with a clear verification/escalation cue (e.g., what to include in a reply if still stuck, such as keyboard model or error message).
+
+Issue:
+${text}`;
 
   const started = Date.now();
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.geminiApiKey)}`;
@@ -77,7 +83,11 @@ Issue: ${text}`;
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.2,
+        maxOutputTokens: 1024,
+      },
     }),
   });
   const ms = Date.now() - started;
@@ -97,7 +107,9 @@ Issue: ${text}`;
     ? parsed.priority
     : 'Moderate';
   const conf = Math.min(1, Math.max(0, Number(parsed.confidence) || 0.5));
-  const steps = Array.isArray(parsed.steps) ? parsed.steps.slice(0, 3).map(String) : [];
+  const steps = Array.isArray(parsed.steps)
+    ? parsed.steps.slice(0, 6).map((s) => String(s).trim()).filter(Boolean)
+    : [];
 
   return {
     k: '',

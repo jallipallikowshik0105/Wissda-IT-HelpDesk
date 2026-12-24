@@ -150,35 +150,35 @@ function escapeHtml(s = '') {
 }
 
 export function buildOutboundEmailHtml({ callerName, incId, event, fixHead }) {
-  const firstName = escapeHtml((callerName || 'there').split(' ')[0]);
+  const greetingName = escapeHtml((callerName || 'there').trim());
   const safeId = escapeHtml(incId);
 
   let bodyHtml = '';
   if (event.kind === 'fix') {
     const stepsHtml = (event.steps || [])
-      .map((s) => `<li style="margin:4px 0;">${escapeHtml(s)}</li>`)
+      .map((s) => `<li style="margin:8px 0;line-height:1.55;">${escapeHtml(s)}</li>`)
       .join('');
     bodyHtml = `
-      <p style="margin:0 0 12px;">${escapeHtml(event.b || '')} Your number is <strong>${safeId}</strong>.</p>
-      <p style="margin:0 0 6px;"><strong>${escapeHtml(fixHead || 'Suggested quick fix')}</strong></p>
-      <ol style="margin:0 0 14px;padding-left:20px;">${stepsHtml}</ol>
-      <div style="background:#FFEFC7;color:#5A3800;border-radius:8px;padding:10px 14px;white-space:pre-line;margin:0 0 14px;">${escapeHtml(event.note || '')}</div>
+      <p style="margin:0 0 14px;">${escapeHtml(event.b || '')} Your number is <strong>${safeId}</strong>.</p>
+      <p style="margin:0 0 8px;"><strong>${escapeHtml(fixHead || 'Suggested quick fix')}</strong></p>
+      <ol style="margin:0 0 18px;padding-left:22px;">${stepsHtml}</ol>
+      <div style="background:#FFEFC7;color:#5A3800;border-radius:10px;padding:12px 16px;white-space:pre-line;line-height:1.5;margin:0 0 16px;">${escapeHtml(event.note || '')}</div>
     `;
   } else if (event.kind === 'ack') {
     bodyHtml = `
-      <p style="margin:0 0 12px;">${escapeHtml(event.b || '')} Your number is <strong>${safeId}</strong>. A technician will look at this and reply to you here.</p>
+      <p style="margin:0 0 14px;">${escapeHtml(event.b || '')} Your number is <strong>${safeId}</strong>. A technician will look at this and reply to you here.</p>
     `;
   } else if (event.kind === 'closed') {
     bodyHtml = `
-      <p style="margin:0 0 12px;">${escapeHtml(event.b || `We closed ${incId}.`)} Reply to this email if the problem comes back and we'll reopen it.</p>
+      <p style="margin:0 0 14px;">${escapeHtml(event.b || `We closed ${incId}.`)} Reply to this email if the problem comes back and we'll reopen it.</p>
     `;
   } else {
-    bodyHtml = `<p style="margin:0 0 12px;white-space:pre-line;">${escapeHtml(event.b || '')}</p>`;
+    bodyHtml = `<p style="margin:0 0 14px;white-space:pre-line;line-height:1.55;">${escapeHtml(event.b || '')}</p>`;
   }
 
   return `
-    <div style="font-family:'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.5;color:#0C2B31;max-width:600px;">
-      <p style="margin:0 0 12px;">Hi ${firstName},</p>
+    <div style="font-family:'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.55;color:#0C2B31;max-width:640px;">
+      <p style="margin:0 0 14px;">Hi ${greetingName},</p>
       ${bodyHtml}
       <p style="margin:14px 0 0;color:#45646A;">Wissda IT Help Desk<br/><small>Reference: [${safeId}]</small></p>
     </div>
