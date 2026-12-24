@@ -1,0 +1,23 @@
+{
+  "name": "wissda-it-help-desk",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "IT Incident Management & Help Desk application (React + Node.js + Supabase, Vercel-ready)",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  },
+  "scripts": {
+    "install:all": "npm install && npm --prefix backend install && npm --prefix frontend install",
+    "dev:backend": "node --watch backend/src/index.js",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "seed": "node backend/src/scripts/seedSupabase.js"
+  }
+}

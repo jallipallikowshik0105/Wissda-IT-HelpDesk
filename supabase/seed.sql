@@ -1,0 +1,10 @@
+-- Optional SQL placeholder.
+-- The exact deterministic sample dataset from the IT Help Desk prototype
+-- (all incidents, timelines, SLA dates, AI logs, inbound/outbound logs, and
+-- hourly auto-close runs) is generated and inserted by the Node.js seed script:
+--
+--   cd backend
+--   npm run seed
+--
+-- Make sure you run supabase/schema.sql in your Supabase SQL Editor first,
+-- and configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in backend/.env.

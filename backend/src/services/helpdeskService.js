@@ -1,0 +1,575 @@
+import { H, D, ME, USER, TAX, TOP, newChat } from '../constants/taxonomy.js';
+import { callGemini, jsonPayload, triageLocal } from './triageService.js';
+import { store } from './incidentStore.js';
+
+const isOpen = (x) => x.state !== 'Closed' && x.state !== 'Resolved';
+const isMissed = (x, now) => Boolean(x.miss) || (isOpen(x) && Boolean(x.due) && x.due < now);
+const noteText = (cfg) => cfg.note.replace(/\{days\}/g, cfg.days);
+
+function pickTech(cfg) {
+  const active = Object.keys(cfg.techs).filter((t) => cfg.techs[t]);
+  if (!active.length) return null;
+  return active[Math.floor(Math.random() * active.length)];
+}
+
+function resume(x, state) {
+  if (x.state === 'On hold') {
+    if (x.remain != null) x.due = state.now + x.remain;
+    x.remain = null;
+    x.left = x.closeAt != null ? Math.max(0, x.closeAt - state.now) : null;
+    x.closeAt = null;
+  } else if (!isOpen(x)) {
+    x.due = state.now + state.cfg.sla[x.pri] * H;
+    x.solved = null;
+    x.by = null;
+    x.how = null;
+  }
+}
+
+function solve(x, st, by, how, state) {
+  const was = isMissed(x, state.now);
+  resume(x, state);
+  if (how === 'timer') x.left = null;
+  x.miss = was;
+  x.state = st;
+  x.solved = state.now;
+  x.by = by;
+  x.how = how || null;
+  x.due = null;
+  x.updated = state.now;
+}
+
+function hold(x, state) {
+  x.state = 'On hold';
+  x.sent = state.now;
+  x.closeAt = state.now + state.cfg.days * D;
+  x.left = null;
+  if (state.cfg.pause) {
+    x.remain = (x.due ?? state.now + state.cfg.sla[x.pri] * H) - state.now;
+    x.due = null;
+  } else {
+    x.remain = null;
+  }
+}
+
+function assign(x, t, rand = false) {
+  if (t === x.tech) return '';
+  x.tech = t || null;
+  x.rand = Boolean(rand);
+  return t || '';
+}
+
+function pushEv(x, newEvents, state, event) {
+  const e = { at: state.now, ...event };
+  if (!x.ev) x.ev = [];
+  x.ev.push(e);
+  newEvents.push(e);
+  x.updated = state.now;
+}
+
+async function addLog(state, kind, entry) {
+  const item = { at: state.now, ...entry };
+  state.logs[kind].unshift(item);
+  state.logs[kind].length = Math.min(state.logs[kind].length, 150);
+  await store.addLog(kind, item);
+}
+
+async function mailOut(state, x, newEvents, e, label) {
+  pushEv(x, newEvents, state, { t: 'out', ...e });
+  await addLog(state, 'out', { s: label, w: x.caller, r: 'Sent', id: x.id });
+}
+
+async function createIncident(state, { subj, body, caller, ch, transcript }) {
+  const x = {
+    id: 'INC00' + state.next++,
+    subj,
+    caller,
+    ch,
+    state: 'New',
+    created: state.now,
+    updated: state.now,
+    resp: 6e4,
+    miss: false,
+    err: false,
+    rand: false,
+    vpn: false,
+    ev: [],
+  };
+  state.incs.push(x);
+  const newEvents = [];
+
+  const r = await callGemini(state.cfg, x, `${subj} ${body}`);
+  x.due = state.now + state.cfg.sla[x.pri] * H;
+
+  pushEv(
+    x,
+    newEvents,
+    state,
+    ch === 'Email' ? { t: 'in', who: caller, subject: subj, b: body } : { t: 'chat', who: caller, b: transcript }
+  );
+  pushEv(x, newEvents, state, {
+    t: 'sys',
+    b: `${x.id} created from the ${ch === 'Email' ? 'email' : 'chat'}. State set to New.`,
+  });
+
+  const good = !r.err && x.conf >= state.cfg.th && x.steps.length > 0;
+  const fix = good && ch === 'Email';
+
+  pushEv(
+    x,
+    newEvents,
+    state,
+    r.err
+      ? { t: 'ai', err: true, model: r.model }
+      : {
+          t: 'ai',
+          sum: r.sum,
+          conf: x.conf,
+          pri: x.pri,
+          cat: `${x.cat}, ${x.sub}`,
+          model: r.model,
+          sent: fix,
+        }
+  );
+
+  if (fix) {
+    hold(x, state);
+    await mailOut(
+      state,
+      x,
+      newEvents,
+      { kind: 'fix', steps: x.steps, b: state.cfg.open, note: noteText(state.cfg) },
+      'Incident number and quick fix'
+    );
+  } else {
+    await mailOut(
+      state,
+      x,
+      newEvents,
+      { kind: 'ack', b: state.cfg.open },
+      r.err ? 'Acknowledgement, AI error' : 'Acknowledgement, no quick fix'
+    );
+    if (ch === 'Chat' && good) {
+      const t = state.cfg.auto ? pickTech(state.cfg) : null;
+      if (t) {
+        assign(x, t, true);
+        x.state = 'In progress';
+        pushEv(x, newEvents, state, {
+          t: 'sys',
+          b: `The quick fix was already tried in chat. Moved to In progress and assigned to ${t}.`,
+        });
+      }
+    }
+  }
+
+  await addLog(state, 'ai', {
+    id: x.id,
+    model: r.model,
+    fb: r.fb,
+    ms: r.ms,
+    st: r.st,
+    res: r.err
+      ? 'AI error, left as New'
+      : x.conf.toFixed(2) +
+        (fix ? ', quick fix sent' : x.state === 'New' ? ', left as New' : ', sent to a technician'),
+    json: r.err ? '{\n  "error": "Service unavailable"\n}' : jsonPayload(x),
+  });
+
+  await store.saveIncident(x, newEvents);
+  await store.saveMeta(state);
+  return x;
+}
+
+async function applyCallerReply(state, x, b) {
+  const newEvents = [];
+  const yes =
+    /\b(fixed|works|worked|working now|solved|thank)/i.test(b) &&
+    !/\b(not|still|again|but|didn.?t|doesn.?t|isn.?t|won.?t|no)\b/i.test(b);
+
+  let chip = '';
+  if (state.cfg.thanks && yes && isOpen(x) && x.state !== 'New') {
+    solve(x, 'Closed', x.state === 'On hold' || !x.tech ? 'AI' : x.tech, 'caller', state);
+    chip = 'Caller confirmed the fix. Closed.';
+  } else if (x.state === 'On hold' || (!isOpen(x) && !yes)) {
+    const h = x.state === 'On hold';
+    resume(x, state);
+    x.miss = false;
+    const t =
+      x.tech && state.cfg.techs[x.tech]
+        ? x.tech
+        : state.cfg.auto
+          ? pickTech(state.cfg)
+          : null;
+    const nw = t !== x.tech;
+    assign(x, t, nw);
+    x.state = t ? 'In progress' : 'New';
+    chip =
+      (h ? 'Auto-close cancelled. ' : 'Reopened. ') +
+      (t ? `Moved to In progress. Assigned to ${t}.` : 'Waiting for someone to assign it.');
+  }
+
+  pushEv(x, newEvents, state, { t: 'in', who: x.caller, b, chip });
+  await addLog(state, 'in', { s: 'RE: ' + x.subj, w: x.caller, r: 'Linked as reply', id: x.id });
+  await store.saveIncident(x, newEvents);
+  return chip;
+}
+
+async function applySetState(state, x, st) {
+  if (st === x.state) return;
+  const newEvents = [];
+  if (st === 'Resolved' || st === 'Closed') {
+    if (isOpen(x)) solve(x, st, x.tech || USER, null, state);
+    else x.state = st;
+    if (!x.tech && x.by === USER) x.tech = USER;
+    await mailOut(
+      state,
+      x,
+      newEvents,
+      { kind: 'closed', b: st === 'Resolved' ? 'We believe this is fixed.' : '' },
+      st === 'Resolved' ? 'Resolved' : 'Closed'
+    );
+  } else {
+    resume(x, state);
+    if (!x.due) x.due = state.now + state.cfg.sla[x.pri] * H;
+    if (st === 'On hold') hold(x, state);
+    else x.state = st;
+  }
+  pushEv(x, newEvents, state, { t: 'sys', b: `${USER} set the state to ${st}.` });
+  await store.saveIncident(x, newEvents);
+}
+
+async function runAutoCloseJob(state) {
+  const onHold = state.incs.filter((x) => x.state === 'On hold');
+  const due = onHold.filter((x) => x.closeAt <= state.now);
+
+  for (const x of due) {
+    const newEvents = [];
+    const by = x.tech || 'AI';
+    solve(x, 'Closed', by, 'timer', state);
+    pushEv(x, newEvents, state, {
+      t: 'sys',
+      b: `No reply for ${state.cfg.days} days. Closed by the hourly job.`,
+    });
+    await mailOut(state, x, newEvents, { kind: 'closed' }, `Closed after ${state.cfg.days} days`);
+    await store.saveIncident(x, newEvents);
+  }
+
+  await addLog(state, 'run', {
+    n: onHold.length,
+    c: due.length,
+    ids: due.map((x) => x.id).join(', '),
+  });
+  return due.length;
+}
+
+// ---------- Public Service Operations ----------
+
+export async function getState() {
+  return store.loadState();
+}
+
+export async function chatAsk({ q, topic }) {
+  const state = await store.loadState();
+  const baseChat = topic ? newChat() : state.chat;
+  const t = topic ? TOP.find((item) => item.k === topic) : null;
+  const question = t ? t.subj : String(q || '').trim();
+  if (!question) throw new Error('Describe the problem first.');
+
+  const r = t ? { ...t } : triageLocal(question);
+  const ok = state.cfg.down !== 'both' && r.conf >= state.cfg.th && r.steps.length > 0;
+  baseChat.q = question;
+  baseChat.topic = topic || null;
+  baseChat.msgs.push(
+    { u: true, t: question },
+    {
+      t: ok
+        ? 'Try these in order:\n' + r.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')
+        : "I don't have a safe fix for this one. A technician should look at it.",
+    }
+  );
+  baseChat.step = ok ? 'ask' : 'draft';
+  state.chat = baseChat;
+  await store.saveChat(state.chat);
+  return { state };
+}
+
+export async function chatYes() {
+  const state = await store.loadState();
+  state.chat.msgs.push({ u: true, t: 'That fixed it' }, { t: 'Good to hear. No incident was needed.' });
+  state.chat.step = 'idle';
+  state.chatSolved += 1;
+  await store.saveChat(state.chat);
+  await store.saveMeta(state);
+  return { state, toast: 'Glad that worked. No incident was needed.' };
+}
+
+export async function chatNo() {
+  const state = await store.loadState();
+  state.chat.msgs.push({ u: true, t: 'Still not working' }, { t: "Let's get a technician on it." });
+  state.chat.step = 'draft';
+  await store.saveChat(state.chat);
+  return { state };
+}
+
+export async function chatCreate({ subj }) {
+  const state = await store.loadState();
+  const c = state.chat;
+  const shortSubj = (String(subj || '').trim() || c.q || 'Help request').slice(0, 120);
+  const transcript = c.msgs
+    .slice(1)
+    .map((m) => `${m.u ? ME.split(' ')[0] : 'Help desk'}: ${m.t}`)
+    .join('\n');
+
+  const x = await createIncident(state, {
+    subj: shortSubj,
+    body: c.q || shortSubj,
+    caller: ME,
+    ch: 'Chat',
+    transcript,
+  });
+
+  c.id = x.id;
+  c.after = x.tech ? `${x.tech} is on it.` : 'The IT team will assign someone.';
+  c.step = 'done';
+  await store.saveChat(state.chat);
+  return { state, incidentId: x.id, toast: `${x.id} created.` };
+}
+
+export async function chatReset() {
+  const state = await store.loadState();
+  state.chat = newChat();
+  await store.saveChat(state.chat);
+  return { state };
+}
+
+export async function sendMail({ subject, body }) {
+  const state = await store.loadState();
+  const s = String(subject || '').trim();
+  const b = String(body || '').trim();
+  const c = state.cfg;
+  if (!s && !b) throw new Error('Write a subject or a message first.');
+
+  if (
+    (c.igAuto && /^(automatic reply|auto(matic)?[- ]?reply|out of office)/i.test(s)) ||
+    (c.igNo && /^undeliverable/i.test(s))
+  ) {
+    const ign = { s, at: state.now };
+    state.ignored.unshift(ign);
+    await store.addIgnored(ign);
+    await addLog(state, 'in', { s, w: ME, r: 'Ignored, auto-reply', id: '' });
+    return {
+      state,
+      selectedThread: 'new',
+      toast: 'Ignored. No incident was created and no reply was sent.',
+    };
+  }
+
+  const matched = (s.match(/INC\d{7}/i) || [])[0];
+  const old = c.link && matched && state.incs.find((x) => x.id === matched.toUpperCase());
+  if (old && old.caller === ME) {
+    await applyCallerReply(state, old, b);
+    return {
+      state,
+      selectedThread: old.ch === 'Email' ? old.id : 'new',
+      toast: `Added to ${old.id}. No second incident was created.`,
+    };
+  }
+
+  const x = await createIncident(state, {
+    subj: s || b.slice(0, 60),
+    body: b,
+    caller: ME,
+    ch: 'Email',
+  });
+  await addLog(state, 'in', { s: x.subj, w: ME, r: 'Received', id: x.id });
+
+  return {
+    state,
+    selectedThread: x.id,
+    toast:
+      x.state === 'On hold'
+        ? `${x.id} created. The AI replied with a quick fix.`
+        : `${x.id} created. It needs a person, so the reply has no quick fix.`,
+  };
+}
+
+export async function replyMail({ incidentId, body }) {
+  const state = await store.loadState();
+  const x = state.incs.find((item) => item.id === incidentId);
+  if (!x) throw new Error('Incident not found.');
+  const b = String(body || '').trim();
+  if (!b) throw new Error('Write a reply first.');
+
+  const chip = await applyCallerReply(state, x, b);
+  return { state, toast: chip || `Reply added to ${x.id}.` };
+}
+
+export async function postIncidentMessage(id, { mode, body }) {
+  const state = await store.loadState();
+  const x = state.incs.find((item) => item.id === id);
+  if (!x) throw new Error('Incident not found.');
+  const b = String(body || '').trim();
+  if (!b) throw new Error('Write a message first.');
+
+  const newEvents = [];
+  if (mode === 'note') {
+    pushEv(x, newEvents, state, { t: 'note', who: USER, b });
+  } else {
+    if (x.state === 'New') {
+      assign(x, x.tech || USER);
+      x.state = 'In progress';
+      pushEv(x, newEvents, state, {
+        t: 'sys',
+        b: `Assigned to ${x.tech}. State set to In progress.`,
+      });
+    }
+    await mailOut(state, x, newEvents, { kind: 'tech', who: USER, b }, 'Technician reply');
+  }
+  await store.saveIncident(x, newEvents);
+  return { state, toast: mode === 'note' ? 'Note saved.' : `Reply sent to ${x.caller}.` };
+}
+
+export async function setIncidentState(id, newState) {
+  const state = await store.loadState();
+  const x = state.incs.find((item) => item.id === id);
+  if (!x) throw new Error('Incident not found.');
+  if (newState === 'In progress' && !x.tech) x.tech = USER;
+  await applySetState(state, x, newState);
+  return { state, toast: `${x.id} is now ${newState}.` };
+}
+
+export async function updateIncident(id, patch) {
+  const state = await store.loadState();
+  const x = state.incs.find((item) => item.id === id);
+  if (!x) throw new Error('Incident not found.');
+  const newEvents = [];
+
+  if ('tech' in patch) {
+    const v = patch.tech || '';
+    assign(x, v);
+    if (v && x.state === 'New') x.state = 'In progress';
+    pushEv(x, newEvents, state, {
+      t: 'sys',
+      b: v ? `${USER} assigned this to ${v}.` : `${USER} removed the assignment.`,
+    });
+  }
+  if ('pri' in patch && patch.pri !== x.pri) {
+    const v = patch.pri;
+    const diff = (state.cfg.sla[v] - state.cfg.sla[x.pri]) * H;
+    if (x.due != null) x.due += diff;
+    if (x.remain != null) x.remain += diff;
+    x.pri = v;
+    pushEv(x, newEvents, state, { t: 'sys', b: `${USER} changed the priority to ${v}.` });
+  }
+  if ('cat' in patch && TAX[patch.cat]) {
+    x.cat = patch.cat;
+    x.sub = TAX[patch.cat][0];
+    pushEv(x, newEvents, state, {
+      t: 'sys',
+      b: `${USER} changed the category to ${x.cat}, ${x.sub}.`,
+    });
+  } else if ('sub' in patch) {
+    x.sub = patch.sub;
+    pushEv(x, newEvents, state, {
+      t: 'sys',
+      b: `${USER} changed the category to ${x.cat}, ${x.sub}.`,
+    });
+  }
+
+  await store.saveIncident(x, newEvents);
+  return { state };
+}
+
+export async function bulkUpdate({ ids, action, value }) {
+  const state = await store.loadState();
+  const list = Array.isArray(ids) ? ids : [];
+  let count = 0;
+
+  for (const id of list) {
+    const x = state.incs.find((item) => item.id === id);
+    if (!x) continue;
+    count++;
+    if (action === 'assign') {
+      const newEvents = [];
+      assign(x, value);
+      if (x.state === 'New') x.state = 'In progress';
+      pushEv(x, newEvents, state, { t: 'sys', b: `${USER} assigned this to ${value}.` });
+      await store.saveIncident(x, newEvents);
+    } else if (action === 'state') {
+      if (value === 'In progress' && !x.tech) x.tech = USER;
+      await applySetState(state, x, value);
+    }
+  }
+
+  return {
+    state,
+    toast:
+      action === 'assign'
+        ? `${count} assigned to ${value}.`
+        : `${count} changed to ${value}.`,
+  };
+}
+
+export async function updateSettings(patch) {
+  const state = await store.loadState();
+  const c = state.cfg;
+
+  if ('th' in patch) c.th = Math.min(0.95, Math.max(0.5, Number(patch.th)));
+  if ('days' in patch) c.days = Math.min(14, Math.max(1, Math.round(Number(patch.days)) || 2));
+  for (const k of ['auto', 'pause', 'thanks', 'igAuto', 'igNo', 'link']) {
+    if (k in patch) c[k] = Boolean(patch[k]);
+  }
+  for (const k of ['down', 'open', 'head', 'note']) {
+    if (k in patch) c[k] = String(patch[k]);
+  }
+  if (patch.sla && typeof patch.sla === 'object') {
+    for (const p of ['Critical', 'High', 'Moderate', 'Low']) {
+      if (p in patch.sla) c.sla[p] = Math.max(1, Math.round(Number(patch.sla[p])) || 1);
+    }
+  }
+  let warning = null;
+  if (patch.techs && typeof patch.techs === 'object') {
+    const nextTechs = { ...c.techs, ...patch.techs };
+    if (!Object.values(nextTechs).some(Boolean)) {
+      warning = 'Keep at least one technician active.';
+    } else {
+      c.techs = nextTechs;
+    }
+  }
+
+  await store.saveConfig(c);
+  return { state, toast: warning };
+}
+
+export async function advanceClock(hours) {
+  const state = await store.loadState();
+  const ms = Number(hours || 1) * H;
+  const end = state.now + ms;
+  let closed = 0;
+
+  const d = new Date(state.now);
+  d.setMinutes(60, 0, 0);
+  let t = +d;
+  for (; t <= end; t += H) {
+    state.now = t;
+    closed += await runAutoCloseJob(state);
+  }
+  state.now = end;
+  if (t - H < end) {
+    closed += await runAutoCloseJob(state);
+  }
+
+  await store.saveMeta(state);
+  return {
+    state,
+    closed,
+    toast: closed
+      ? `${closed} incident${closed === 1 ? '' : 's'} closed after ${state.cfg.days} days with no reply.`
+      : 'Clock moved. No incidents were due to close.',
+  };
+}
+
+export async function resetAll() {
+  const state = await store.resetToSeed();
+  return { state, toast: 'Prototype reset to its starting data.' };
+}
