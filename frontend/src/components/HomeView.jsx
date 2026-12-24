@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BL, D, GR, OR, PRI, QUICK_TOPICS, SC, STATES, TAX } from '../lib/constants.js';
-import { day, dur, hrs, isMissed, isOpen, sum } from '../lib/format.js';
+import { day, dur, hrs, isMissed, isOpen, startOfTodayIST, sum } from '../lib/format.js';
 import { LegendItem } from './Pills.jsx';
 
 export function HomeView({
@@ -32,13 +32,20 @@ export function HomeView({
     }
   }, [state.chat.msgs.length, state.chat.step]);
 
+  const [dashCat, setDashCat] = useState('All');
+  const [dashState, setDashState] = useState('All');
+
   const since =
     ui.range === '1'
-      ? new Date(state.now).setHours(0, 0, 0, 0)
+      ? startOfTodayIST(state.now)
       : state.now - Number(ui.range) * D;
 
   const filtered = state.incs.filter(
-    (x) => x.created >= since && (ui.ch === 'All' || x.ch === ui.ch)
+    (x) =>
+      x.created >= since &&
+      (ui.ch === 'All' || x.ch === ui.ch) &&
+      (dashCat === 'All' || (dashCat === '__none__' ? !x.cat : x.cat === dashCat)) &&
+      (dashState === 'All' || x.state === dashState)
   );
   const totalDenom = filtered.length || 1;
   const solved = filtered.filter((x) => !isOpen(x));
@@ -240,7 +247,7 @@ export function HomeView({
                 value={ui.range}
                 onChange={(e) => onUiChange({ range: e.target.value })}
               >
-                <option value="1">Today</option>
+                <option value="1">Today (IST)</option>
                 <option value="7">Last 7 days</option>
                 <option value="30">Last 30 days</option>
               </select>
@@ -253,6 +260,42 @@ export function HomeView({
                 <option value="Chat">Chat</option>
               </select>
             </label>
+            <label className="row" style={{ gap: 8, flexWrap: 'nowrap', fontWeight: 600 }}>
+              Category
+              <select value={dashCat} onChange={(e) => setDashCat(e.target.value)}>
+                <option value="All">All categories</option>
+                {Object.keys(TAX).map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+                <option value="__none__">Not set</option>
+              </select>
+            </label>
+            <label className="row" style={{ gap: 8, flexWrap: 'nowrap', fontWeight: 600 }}>
+              State
+              <select value={dashState} onChange={(e) => setDashState(e.target.value)}>
+                <option value="All">All states</option>
+                {STATES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {(ui.range !== '30' || ui.ch !== 'All' || dashCat !== 'All' || dashState !== 'All') && (
+              <button
+                type="button"
+                className="b"
+                onClick={() => {
+                  onUiChange({ range: '30', ch: 'All' });
+                  setDashCat('All');
+                  setDashState('All');
+                }}
+              >
+                Clear
+              </button>
+            )}
           </div>
         </div>
 

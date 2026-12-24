@@ -11,7 +11,7 @@ import { SettingsView } from './components/SettingsView.jsx';
 const INITIAL_UI = {
   tab: 'All',
   q: '',
-  sort: 'newest',
+  sort: 'updated',
   page: 0,
   ck: {},
   range: '30',

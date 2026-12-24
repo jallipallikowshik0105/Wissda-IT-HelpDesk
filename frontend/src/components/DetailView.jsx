@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { H, PRI, STATES, TAX } from '../lib/constants.js';
 import { dur, fmt, hrs, isMissed, isOpen, timerLabel } from '../lib/format.js';
 import { EventCard } from './EventCard.jsx';
@@ -16,6 +16,7 @@ export function DetailView({
   onPostMessage,
 }) {
   const draftRef = useRef(null);
+  const [evFilter, setEvFilter] = useState('All');
   const x = state.incs.find((item) => item.id === incidentId);
 
   if (!x) {
@@ -34,7 +35,15 @@ export function DetailView({
     );
   }
 
-  const events = x.ev || [];
+  const allEvents = x.ev || [];
+  const events = allEvents.filter((ev) => {
+    if (evFilter === 'All') return true;
+    if (evFilter === 'msgs') return ev.t === 'in' || ev.t === 'out' || ev.t === 'chat';
+    if (evFilter === 'ai') return ev.t === 'ai';
+    if (evFilter === 'sys') return ev.t === 'sys';
+    if (evFilter === 'note') return ev.t === 'note';
+    return true;
+  });
   const stepIndex = STATES.indexOf(x.state);
   const isReply = ui.mode === 'reply';
   const slaMs = state.cfg.sla[x.pri] * H;
@@ -134,7 +143,27 @@ export function DetailView({
         <div className="st" style={{ gap: 16 }}>
           <div className="row sb">
             <h1 style={{ fontSize: 25 }}>Full history</h1>
-            <span className="mute">{events.length} entries, oldest first</span>
+            <span className="mute">
+              {events.length} of {allEvents.length} entries · IST (Asia/Kolkata)
+            </span>
+          </div>
+          <div className="row tabs" style={{ gap: 6 }}>
+            {[
+              ['All', 'All'],
+              ['msgs', 'Emails / Chat'],
+              ['ai', 'AI notes'],
+              ['sys', 'Updates'],
+              ['note', 'Internal notes'],
+            ].map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={evFilter === k}
+                onClick={() => setEvFilter(k)}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
           {events.map((ev, idx) => (

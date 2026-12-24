@@ -61,12 +61,13 @@ function assign(x, t, rand = false) {
   return t || '';
 }
 
-function pushEv(x, newEvents, state, event) {
-  const e = { at: state.now, ...event };
+function pushEv(x, newEvents, state, event, atOverride = null) {
+  const eventAt = atOverride != null ? Math.round(atOverride) : state.now;
+  const e = { at: eventAt, ...event };
   if (!x.ev) x.ev = [];
   x.ev.push(e);
   newEvents.push(e);
-  x.updated = state.now;
+  x.updated = eventAt;
 }
 
 async function addLog(state, kind, entry) {
@@ -76,9 +77,9 @@ async function addLog(state, kind, entry) {
   await store.addLog(kind, item);
 }
 
-async function mailOut(state, x, newEvents, e, label) {
+async function mailOut(state, x, newEvents, e, label, atOverride = null) {
   const ev = { t: 'out', ...e };
-  pushEv(x, newEvents, state, ev);
+  pushEv(x, newEvents, state, ev, atOverride);
 
   let result = 'Sent';
   // Send a real Outlook email via Microsoft Graph ONLY for incidents from real Outlook emails
@@ -111,9 +112,8 @@ async function createIncident(
   state,
   { subj, body, caller, callerEmail = null, graphMessageId = null, ch, transcript, timestamp = null }
 ) {
-  const at = timestamp != null ? Math.round(timestamp) : state.now;
-  const prevNow = state.now;
-  if (timestamp != null) state.now = Math.max(state.now, at);
+  const at = timestamp != null ? Math.round(timestamp) : Date.now();
+  state.now = Math.max(state.now, at);
 
   const x = {
     id: 'INC00' + state.next++,
@@ -142,12 +142,19 @@ async function createIncident(
     x,
     newEvents,
     state,
-    ch === 'Email' ? { t: 'in', who: caller, subject: subj, b: body } : { t: 'chat', who: caller, b: transcript }
+    ch === 'Email' ? { t: 'in', who: caller, subject: subj, b: body } : { t: 'chat', who: caller, b: transcript },
+    at
   );
-  pushEv(x, newEvents, state, {
-    t: 'sys',
-    b: `${x.id} created from the ${ch === 'Email' ? 'email' : 'chat'}. State set to New.`,
-  });
+  pushEv(
+    x,
+    newEvents,
+    state,
+    {
+      t: 'sys',
+      b: `${x.id} created from the ${ch === 'Email' ? 'email' : 'chat'}. State set to New.`,
+    },
+    at
+  );
 
   const good = !r.err && x.conf >= state.cfg.th && x.steps.length > 0;
   const fix = good && ch === 'Email';
@@ -166,7 +173,8 @@ async function createIncident(
           cat: `${x.cat}, ${x.sub}`,
           model: r.model,
           sent: fix,
-        }
+        },
+    at
   );
 
   if (fix) {
@@ -176,7 +184,8 @@ async function createIncident(
       x,
       newEvents,
       { kind: 'fix', steps: x.steps, b: state.cfg.open, note: noteText(state.cfg) },
-      'Incident number and quick fix'
+      'Incident number and quick fix',
+      at
     );
   } else {
     await mailOut(
@@ -184,17 +193,24 @@ async function createIncident(
       x,
       newEvents,
       { kind: 'ack', b: state.cfg.open },
-      r.err ? 'Acknowledgement, AI error' : 'Acknowledgement, no quick fix'
+      r.err ? 'Acknowledgement, AI error' : 'Acknowledgement, no quick fix',
+      at
     );
     if (ch === 'Chat' && good) {
       const t = state.cfg.auto ? pickTech(state.cfg) : null;
       if (t) {
         assign(x, t, true);
         x.state = 'In progress';
-        pushEv(x, newEvents, state, {
-          t: 'sys',
-          b: `The quick fix was already tried in chat. Moved to In progress and assigned to ${t}.`,
-        });
+        pushEv(
+          x,
+          newEvents,
+          state,
+          {
+            t: 'sys',
+            b: `The quick fix was already tried in chat. Moved to In progress and assigned to ${t}.`,
+          },
+          at
+        );
       }
     }
   }
@@ -213,9 +229,6 @@ async function createIncident(
   });
 
   await store.saveIncident(x, newEvents);
-  if (timestamp != null && state.now === prevNow) {
-    // keep current sim clock
-  }
   await store.saveMeta(state);
   return x;
 }

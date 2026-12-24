@@ -1,24 +1,45 @@
+export const TIMEZONE = 'Asia/Kolkata';
+
 export const sum = (arr) => arr.reduce((a, b) => a + b, 0);
 
 export const fmt = (t) =>
   new Date(t).toLocaleString('en-GB', {
+    timeZone: TIMEZONE,
     day: 'numeric',
     month: 'short',
     hour: '2-digit',
     minute: '2-digit',
+    hour12: false,
   });
 
 export const fmtClock = (t) =>
   new Date(t).toLocaleString('en-GB', {
+    timeZone: TIMEZONE,
     weekday: 'short',
     day: 'numeric',
     month: 'short',
     hour: '2-digit',
     minute: '2-digit',
+    hour12: false,
   });
 
 export const day = (t) =>
-  new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  new Date(t).toLocaleDateString('en-GB', {
+    timeZone: TIMEZONE,
+    day: 'numeric',
+    month: 'short',
+  });
+
+export const startOfTodayIST = (nowMs = Date.now()) => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(nowMs));
+  const get = (type) => parts.find((p) => p.type === type)?.value;
+  return Date.parse(`${get('year')}-${get('month')}-${get('day')}T00:00:00+05:30`);
+};
 
 export const dur = (ms) => {
   const m = Math.max(0, Math.round(ms / 6e4));

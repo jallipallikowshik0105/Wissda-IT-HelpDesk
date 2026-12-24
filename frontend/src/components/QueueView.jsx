@@ -1,4 +1,5 @@
-import { STATES } from '../lib/constants.js';
+import { useState } from 'react';
+import { STATES, TAX } from '../lib/constants.js';
 import { fmt, timerLabel } from '../lib/format.js';
 import { StatePill, TagPill } from './Pills.jsx';
 
@@ -7,8 +8,33 @@ const TAB_LABELS = {
   New: 'New (needs review)',
   'On hold': 'On hold (quick fix sent)',
 };
-
 const PRI_RANK = { Critical: 0, High: 1, Moderate: 2, Low: 3 };
+
+const EMPTY_COL_FILTERS = {
+  id: '',
+  subj: '',
+  caller: '',
+  ch: 'All',
+  cat: 'All',
+  conf: 'All',
+  state: 'All',
+  autoClose: 'All',
+  tech: 'All',
+  updated: '',
+};
+
+const COLUMNS = [
+  ['id', 'Incident'],
+  ['subj', 'Short description'],
+  ['caller', 'Caller'],
+  ['ch', 'Channel'],
+  ['cat', 'Category'],
+  ['conf', 'AI confidence'],
+  ['state', 'State'],
+  ['autoClose', 'Auto-close'],
+  ['tech', 'Assigned to'],
+  ['updated', 'Updated (IST)'],
+];
 
 export function QueueView({
   state,
@@ -20,34 +46,127 @@ export function QueueView({
   onBulkUpdate,
   onToast,
 }) {
+  const [colFilters, setColFilters] = useState(EMPTY_COL_FILTERS);
+  const [sortBy, setSortBy] = useState(ui.sort || 'updated');
+  const [sortDir, setSortDir] = useState('desc');
+
+  const setCol = (key, value) => {
+    setColFilters((prev) => ({ ...prev, [key]: value }));
+    onUiChange({ page: 0 });
+  };
+
+  const hasColFilters = Object.entries(colFilters).some(
+    ([, v]) => v && v !== 'All'
+  );
+  const hasAnyFilter = hasColFilters || Boolean(ui.q) || ui.tab !== 'All';
+
+  const clearAllFilters = () => {
+    setColFilters(EMPTY_COL_FILTERS);
+    onUiChange({ q: '', tab: 'All', page: 0, ck: {} });
+  };
+
+  const handleSortClick = (key) => {
+    if (sortBy === key) {
+      setSortDir((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortBy(key);
+      setSortDir(key === 'updated' || key === 'created' || key === 'id' || key === 'conf' ? 'desc' : 'asc');
+    }
+    onUiChange({ page: 0 });
+  };
+
+  const handleSortSelect = (val) => {
+    if (val === 'updated') {
+      setSortBy('updated');
+      setSortDir('desc');
+    } else if (val === 'newest') {
+      setSortBy('created');
+      setSortDir('desc');
+    } else if (val === 'oldest') {
+      setSortBy('created');
+      setSortDir('asc');
+    } else if (val === 'id') {
+      setSortBy('id');
+      setSortDir('desc');
+    } else if (val === 'priority') {
+      setSortBy('pri');
+      setSortDir('asc');
+    }
+    onUiChange({ sort: val, page: 0 });
+  };
+
   const q = ui.q.toLowerCase();
-  const sortMode = ui.sort || 'newest';
+  const fId = colFilters.id.toLowerCase();
+  const fSubj = colFilters.subj.toLowerCase();
+  const fCaller = colFilters.caller.toLowerCase();
+  const fUpd = colFilters.updated.toLowerCase();
+
   const filtered = state.incs
-    .filter(
-      (x) =>
-        (ui.tab === 'All' || x.state === ui.tab) &&
-        (!q ||
-          [x.id, x.subj, x.caller, x.ch, x.cat, x.sub, x.tech]
-            .join(' ')
-            .toLowerCase()
-            .includes(q))
-    )
+    .filter((x) => {
+      if (ui.tab !== 'All' && x.state !== ui.tab) return false;
+      if (
+        q &&
+        ![x.id, x.subj, x.caller, x.ch, x.cat, x.sub, x.tech]
+          .join(' ')
+          .toLowerCase()
+          .includes(q)
+      ) {
+        return false;
+      }
+      if (fId && !x.id.toLowerCase().includes(fId)) return false;
+      if (fSubj && !(x.subj || '').toLowerCase().includes(fSubj)) return false;
+      if (fCaller && !(x.caller || '').toLowerCase().includes(fCaller)) return false;
+      if (colFilters.ch !== 'All' && x.ch !== colFilters.ch) return false;
+      if (colFilters.cat !== 'All') {
+        if (colFilters.cat === '__none__' && x.cat) return false;
+        if (colFilters.cat !== '__none__' && x.cat !== colFilters.cat) return false;
+      }
+      if (colFilters.conf !== 'All') {
+        if (colFilters.conf === 'err' && !x.err) return false;
+        if (colFilters.conf === 'fix' && (x.err || x.conf < state.cfg.th)) return false;
+        if (colFilters.conf === 'review' && (x.err || x.conf >= state.cfg.th)) return false;
+      }
+      if (colFilters.state !== 'All' && x.state !== colFilters.state) return false;
+      if (colFilters.autoClose !== 'All') {
+        const tl = timerLabel(x, state.now);
+        if (colFilters.autoClose === 'running' && x.state !== 'On hold') return false;
+        if (colFilters.autoClose !== 'running' && tl !== colFilters.autoClose) return false;
+      }
+      if (colFilters.tech !== 'All') {
+        if (colFilters.tech === '__unassigned__' && (x.tech || x.by === 'AI')) return false;
+        if (colFilters.tech === '__ai__' && x.by !== 'AI') return false;
+        if (
+          colFilters.tech !== '__unassigned__' &&
+          colFilters.tech !== '__ai__' &&
+          x.tech !== colFilters.tech
+        ) {
+          return false;
+        }
+      }
+      if (fUpd && !fmt(x.updated).toLowerCase().includes(fUpd)) return false;
+      return true;
+    })
     .sort((a, b) => {
-      if (sortMode === 'oldest') {
-        return a.created - b.created || a.id.localeCompare(b.id);
+      const mul = sortDir === 'asc' ? 1 : -1;
+      let diff = 0;
+      if (sortBy === 'updated') {
+        diff = a.updated - b.updated || a.created - b.created || a.id.localeCompare(b.id);
+      } else if (sortBy === 'created') {
+        diff = a.created - b.created || a.updated - b.updated || a.id.localeCompare(b.id);
+      } else if (sortBy === 'id') {
+        diff = a.id.localeCompare(b.id);
+      } else if (sortBy === 'pri') {
+        diff = (PRI_RANK[a.pri] ?? 9) - (PRI_RANK[b.pri] ?? 9);
+      } else if (sortBy === 'conf') {
+        diff = (a.conf || 0) - (b.conf || 0);
+      } else if (sortBy === 'autoClose') {
+        diff = timerLabel(a, state.now).localeCompare(timerLabel(b, state.now));
+      } else if (sortBy === 'tech') {
+        diff = (a.tech || a.by || '').localeCompare(b.tech || b.by || '');
+      } else {
+        diff = String(a[sortBy] || '').localeCompare(String(b[sortBy] || ''));
       }
-      if (sortMode === 'updated') {
-        return b.updated - a.updated || b.id.localeCompare(a.id);
-      }
-      if (sortMode === 'priority') {
-        return (
-          (PRI_RANK[a.pri] ?? 9) - (PRI_RANK[b.pri] ?? 9) ||
-          b.created - a.created ||
-          b.id.localeCompare(a.id)
-        );
-      }
-      // Default: newest created first, tie-broken by highest incident ID
-      return b.created - a.created || b.id.localeCompare(a.id);
+      return diff ? diff * mul : b.updated - a.updated || b.id.localeCompare(a.id);
     });
 
   const maxPage = Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1);
@@ -67,8 +186,8 @@ export function QueueView({
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const list = filtered.filter((x) => !selectedCount || ui.ck[x.id]);
     const csv = [
-      ['Incident', 'Description', 'Caller', 'Channel', 'Category', 'Subcategory', 'State', 'Assigned to'],
-      ...list.map((x) => [x.id, x.subj, x.caller, x.ch, x.cat, x.sub, x.state, x.tech]),
+      ['Incident', 'Description', 'Caller', 'Channel', 'Category', 'Subcategory', 'State', 'Assigned to', 'Updated (IST)'],
+      ...list.map((x) => [x.id, x.subj, x.caller, x.ch, x.cat, x.sub, x.state, x.tech, fmt(x.updated)]),
     ]
       .map((r) => r.map(esc).join(','))
       .join('\n');
@@ -79,6 +198,19 @@ export function QueueView({
       onToast('Your browser blocked copying.');
     }
   };
+
+  const dropdownVal =
+    sortBy === 'updated' && sortDir === 'desc'
+      ? 'updated'
+      : sortBy === 'created' && sortDir === 'desc'
+        ? 'newest'
+        : sortBy === 'created' && sortDir === 'asc'
+          ? 'oldest'
+          : sortBy === 'id' && sortDir === 'desc'
+            ? 'id'
+            : sortBy === 'pri'
+              ? 'priority'
+              : 'updated';
 
   return (
     <div className="wrap">
@@ -92,21 +224,24 @@ export function QueueView({
               value={ui.q}
               onChange={(e) => onUiChange({ q: e.target.value, page: 0 })}
               placeholder="Search number, caller or problem"
-              style={{ width: 'min(300px, 80vw)' }}
+              style={{ width: 'min(290px, 80vw)' }}
             />
           </label>
           <label>
             <span className="sr">Sort incidents</span>
-            <select
-              value={sortMode}
-              onChange={(e) => onUiChange({ sort: e.target.value, page: 0 })}
-            >
-              <option value="newest">Newest first</option>
-              <option value="updated">Recently updated</option>
-              <option value="oldest">Oldest first</option>
+            <select value={dropdownVal} onChange={(e) => handleSortSelect(e.target.value)}>
+              <option value="updated">Updated (newest first)</option>
+              <option value="newest">Created (newest first)</option>
+              <option value="oldest">Created (oldest first)</option>
+              <option value="id">Incident number (high to low)</option>
               <option value="priority">Priority (highest)</option>
             </select>
           </label>
+          {hasAnyFilter && (
+            <button type="button" className="b" onClick={clearAllFilters}>
+              Clear filters
+            </button>
+          )}
           <button type="button" className="b p" onClick={() => onNavigate('home')}>
             Report a problem
           </button>
@@ -179,29 +314,152 @@ export function QueueView({
           <button type="button" className="b" onClick={handleCopyCsv}>
             Copy as CSV
           </button>
+          <span className="mute" style={{ marginLeft: 'auto', fontSize: 14 }}>
+            Showing {filtered.length} matching incident{filtered.length === 1 ? '' : 's'} · Times in IST (Asia/Kolkata)
+          </span>
         </div>
 
         <div className="scroll">
-          <table style={{ minWidth: 1240, fontSize: 15 }}>
+          <table className="queue-table" style={{ minWidth: 1320, fontSize: 15 }}>
             <thead>
               <tr>
                 <th>
                   <span className="sr">Select</span>
                 </th>
-                {[
-                  'Incident',
-                  'Short description',
-                  'Caller',
-                  'Channel',
-                  'Category',
-                  'AI confidence',
-                  'State',
-                  'Auto-close',
-                  'Assigned to',
-                  'Updated',
-                ].map((h) => (
-                  <th key={h}>{h}</th>
-                ))}
+                {COLUMNS.map(([key, label]) => {
+                  const active = sortBy === key;
+                  return (
+                    <th key={key}>
+                      <button
+                        type="button"
+                        className="sort-btn"
+                        onClick={() => handleSortClick(key)}
+                      >
+                        {label}
+                        <span className="sort-ind" aria-hidden="true">
+                          {active ? (sortDir === 'desc' ? ' ▼' : ' ▲') : ''}
+                        </span>
+                      </button>
+                    </th>
+                  );
+                })}
+              </tr>
+              <tr className="filter-row">
+                <th />
+                <th>
+                  <input
+                    aria-label="Filter incident number"
+                    placeholder="INC..."
+                    value={colFilters.id}
+                    onChange={(e) => setCol('id', e.target.value)}
+                  />
+                </th>
+                <th>
+                  <input
+                    aria-label="Filter short description"
+                    placeholder="Filter..."
+                    value={colFilters.subj}
+                    onChange={(e) => setCol('subj', e.target.value)}
+                  />
+                </th>
+                <th>
+                  <input
+                    aria-label="Filter caller"
+                    placeholder="Name..."
+                    value={colFilters.caller}
+                    onChange={(e) => setCol('caller', e.target.value)}
+                  />
+                </th>
+                <th>
+                  <select
+                    aria-label="Filter channel"
+                    value={colFilters.ch}
+                    onChange={(e) => setCol('ch', e.target.value)}
+                  >
+                    <option value="All">All</option>
+                    <option value="Email">Email</option>
+                    <option value="Chat">Chat</option>
+                  </select>
+                </th>
+                <th>
+                  <select
+                    aria-label="Filter category"
+                    value={colFilters.cat}
+                    onChange={(e) => setCol('cat', e.target.value)}
+                  >
+                    <option value="All">All</option>
+                    {Object.keys(TAX).map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                    <option value="__none__">Not set</option>
+                  </select>
+                </th>
+                <th>
+                  <select
+                    aria-label="Filter AI confidence"
+                    value={colFilters.conf}
+                    onChange={(e) => setCol('conf', e.target.value)}
+                  >
+                    <option value="All">All</option>
+                    <option value="fix">AI fix</option>
+                    <option value="review">Needs review</option>
+                    <option value="err">AI error</option>
+                  </select>
+                </th>
+                <th>
+                  <select
+                    aria-label="Filter state"
+                    value={colFilters.state}
+                    onChange={(e) => setCol('state', e.target.value)}
+                  >
+                    <option value="All">All</option>
+                    {STATES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </th>
+                <th>
+                  <select
+                    aria-label="Filter auto-close"
+                    value={colFilters.autoClose}
+                    onChange={(e) => setCol('autoClose', e.target.value)}
+                  >
+                    <option value="All">All</option>
+                    <option value="running">Running</option>
+                    <option value="Cancelled">Cancelled</option>
+                    <option value="Closed by timer">Closed by timer</option>
+                    <option value="Caller confirmed">Caller confirmed</option>
+                    <option value="Not running">Not running</option>
+                  </select>
+                </th>
+                <th>
+                  <select
+                    aria-label="Filter assigned technician"
+                    value={colFilters.tech}
+                    onChange={(e) => setCol('tech', e.target.value)}
+                  >
+                    <option value="All">All</option>
+                    <option value="__unassigned__">Unassigned</option>
+                    <option value="__ai__">AI quick fix</option>
+                    {Object.keys(state.cfg.techs).map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </th>
+                <th>
+                  <input
+                    aria-label="Filter updated date or time"
+                    placeholder="25 Dec..."
+                    value={colFilters.updated}
+                    onChange={(e) => setCol('updated', e.target.value)}
+                  />
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -275,7 +533,7 @@ export function QueueView({
 
         {filtered.length === 0 && (
           <p style={{ padding: '28px 18px' }}>
-            No incidents match. Clear the search or pick another state.
+            No incidents match. Clear the filters or pick another state.
           </p>
         )}
 

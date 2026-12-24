@@ -1,6 +1,6 @@
 export const H = 36e5;
 export const D = 24 * H;
-export const T0 = +new Date(2026, 11, 24, 21, 35);
+export const T0 = Date.parse('2026-12-24T21:35:00+05:30');
 
 export const TAX = {
   'Inquiry / Help': ['Antivirus', 'Email', 'Internal Application'],

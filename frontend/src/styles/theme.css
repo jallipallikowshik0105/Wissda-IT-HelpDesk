@@ -301,6 +301,44 @@ tbody tr {
   border-top: 1px solid var(--line);
 }
 
+.sort-btn {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.sort-btn:hover {
+  color: var(--ink);
+}
+
+.sort-ind {
+  color: var(--pri);
+  font-size: 12px;
+}
+
+.filter-row th {
+  padding: 6px 6px 10px;
+  background: #F4F9F9;
+  border-top: 1px solid var(--line);
+}
+
+.filter-row input,
+.filter-row select {
+  min-height: 34px;
+  padding: 4px 8px;
+  font-size: 13px;
+  font-weight: 400;
+  border-radius: 8px;
+  border-color: #B4C9CB;
+}
+
 .sw {
   display: inline-block;
   width: 12px;
