@@ -258,10 +258,19 @@ export async function createOrRenewSubscription(notificationUrl) {
   const resource = `users/${env.helpDeskMailbox}/mailFolders('Inbox')/messages`;
 
   const existing = await listSubscriptions();
-  const matching = existing.find((s) => s.notificationUrl === url);
+  const matching = existing.filter((s) => s.notificationUrl === url);
 
-  if (matching) {
-    const renewed = await graphRequest(`/subscriptions/${encodeURIComponent(matching.id)}`, {
+  // Clean up any duplicate subscriptions pointing to the exact same webhook URL
+  if (matching.length > 1) {
+    for (const extra of matching.slice(1)) {
+      await graphRequest(`/subscriptions/${encodeURIComponent(extra.id)}`, {
+        method: 'DELETE',
+      }).catch(() => {});
+    }
+  }
+
+  if (matching.length >= 1) {
+    const renewed = await graphRequest(`/subscriptions/${encodeURIComponent(matching[0].id)}`, {
       method: 'PATCH',
       body: JSON.stringify({ expirationDateTime }),
     });

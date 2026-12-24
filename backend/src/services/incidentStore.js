@@ -491,19 +491,51 @@ class HelpdeskStore {
     if (error) throw error;
   }
 
-  async isGraphMessageProcessed(messageId) {
+  async tryClaimGraphMessage(messageId) {
     if (!messageId) return false;
     if (this.mode === 'memory') {
       if (!this.processedIds) this.processedIds = new Set();
-      return this.processedIds.has(messageId);
+      if (this.processedIds.has(messageId)) return false;
+      this.processedIds.add(messageId);
+      return true;
     }
+    // Atomic INSERT guarded by PRIMARY KEY (message_id).
+    // Only ONE concurrent webhook/sync invocation can succeed; duplicates get error 23505.
+    const { error } = await supabase.from('processed_graph_messages').insert({
+      message_id: messageId,
+      internet_message_id: null,
+      incident_id: 'processing',
+      processed_at: new Date().toISOString(),
+    });
+    if (error) {
+      if (error.code === '23505') return false;
+      throw error;
+    }
+    return true;
+  }
+
+  async hasProcessedInternetMessageId(internetMessageId) {
+    if (!internetMessageId || this.mode === 'memory') return false;
     const { data, error } = await supabase
       .from('processed_graph_messages')
       .select('message_id')
-      .eq('message_id', messageId)
+      .eq('internet_message_id', internetMessageId)
       .maybeSingle();
     if (error) throw error;
     return Boolean(data);
+  }
+
+  async releaseGraphMessageClaim(messageId) {
+    if (!messageId) return;
+    if (this.mode === 'memory') {
+      this.processedIds?.delete(messageId);
+      return;
+    }
+    await supabase
+      .from('processed_graph_messages')
+      .delete()
+      .eq('message_id', messageId)
+      .eq('incident_id', 'processing');
   }
 
   async markGraphMessageProcessed({ messageId, internetMessageId = null, incidentId = '' }) {

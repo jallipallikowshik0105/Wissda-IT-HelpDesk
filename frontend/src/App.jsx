@@ -33,17 +33,27 @@ const INITIAL_MAIL = {
   reply: '',
 };
 
+const AUTO_REFRESH_MS = 20_000;
+
 export default function App() {
   const [data, setData] = useState(null);
   const [storageMode, setStorageMode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(true);
   const [view, setView] = useState('home');
   const [selectedId, setSelectedId] = useState(null);
   const [ui, setUi] = useState(INITIAL_UI);
   const [mail, setMail] = useState(INITIAL_MAIL);
   const [toastMsg, setToastMsg] = useState('');
   const toastTimer = useRef(null);
+  const busyRef = useRef(false);
+  const refreshingRef = useRef(false);
+
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
 
   const showToast = useCallback((msg) => {
     if (!msg) return;
@@ -68,6 +78,45 @@ export default function App() {
   useEffect(() => {
     loadInitial();
   }, [loadInitial]);
+
+  // Silent background refresh (preserves drafts, search, and open view)
+  const refreshState = useCallback(async ({ showFeedback = false } = {}) => {
+    if (busyRef.current || refreshingRef.current) return;
+    try {
+      refreshingRef.current = true;
+      setRefreshing(true);
+      const state = await api.getState();
+      // Only apply if a user mutation didn't start while we were fetching
+      if (!busyRef.current && state) {
+        setData(state);
+        if (showFeedback) showToast('Refreshed.');
+      }
+    } catch {
+      if (showFeedback) showToast('Could not refresh right now.');
+    } finally {
+      refreshingRef.current = false;
+      setRefreshing(false);
+    }
+  }, [showToast]);
+
+  // Auto-refresh every 20 seconds while tab is visible (and immediately on tab focus)
+  useEffect(() => {
+    if (!autoRefresh || !data || error) return undefined;
+
+    const tick = () => {
+      if (!document.hidden) refreshState();
+    };
+    const id = setInterval(tick, AUTO_REFRESH_MS);
+    const onVisible = () => {
+      if (!document.hidden) refreshState();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [autoRefresh, data, error, refreshState]);
 
   const runAction = useCallback(
     async (fn, onResult) => {
@@ -274,6 +323,10 @@ export default function App() {
         now={data.now}
         storageMode={storageMode}
         busy={busy}
+        refreshing={refreshing}
+        autoRefresh={autoRefresh}
+        onToggleAutoRefresh={() => setAutoRefresh((v) => !v)}
+        onRefresh={() => refreshState({ showFeedback: true })}
         onAdvance={(hours) => runAction(() => api.advanceClock(hours))}
         onReset={() =>
           runAction(
