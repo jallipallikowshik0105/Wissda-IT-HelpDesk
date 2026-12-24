@@ -275,23 +275,15 @@ class HelpdeskStore {
       'logs_runs',
     ];
     for (const tbl of tables) {
-      const col = tbl === 'incidents' ? 'id' : 'id';
       const del = await supabase
         .from(tbl)
         .delete()
-        .neq(col, tbl === 'incidents' ? '__never__' : -1);
+        .neq('id', tbl === 'incidents' ? '__never__' : -1);
       if (del.error) throw del.error;
     }
 
-    // Upsert singletons
+    // Upsert config & chat singletons (app_meta goes last as the "seeded" marker)
     const s1 = await supabase.from('app_config').upsert(cfgToRow(seed.cfg));
-    const s2 = await supabase.from('app_meta').upsert({
-      id: 1,
-      sim_now: seed.now,
-      next_inc_num: seed.next,
-      chat_solved: seed.chatSolved,
-      updated_at: new Date().toISOString(),
-    });
     const s3 = await supabase.from('chat_state').upsert({
       id: 1,
       msgs: seed.chat.msgs,
@@ -302,7 +294,7 @@ class HelpdeskStore {
       after_text: seed.chat.after,
       updated_at: new Date().toISOString(),
     });
-    for (const res of [s1, s2, s3]) if (res.error) throw res.error;
+    for (const res of [s1, s3]) if (res.error) throw res.error;
 
     // Insert incidents in chunks
     const incRows = seed.incs.map(incToRow);
@@ -321,22 +313,28 @@ class HelpdeskStore {
       if (res.error) throw res.error;
     }
 
-    // Insert logs
+    // Insert logs (round timestamps & integers for PostgreSQL BIGINT/INTEGER columns)
     if (seed.logs.in.length) {
       const res = await supabase.from('logs_inbound').insert(
-        seed.logs.in.map((r) => ({ at_ms: r.at, s: r.s, w: r.w, r: r.r, incident_id: r.id || '' }))
+        seed.logs.in.map((r) => ({
+          at_ms: Math.round(r.at),
+          s: r.s,
+          w: r.w,
+          r: r.r,
+          incident_id: r.id || '',
+        }))
       );
       if (res.error) throw res.error;
     }
     if (seed.logs.ai.length) {
       const res = await supabase.from('logs_ai').insert(
         seed.logs.ai.map((r) => ({
-          at_ms: r.at,
+          at_ms: Math.round(r.at),
           incident_id: r.id || '',
           model: r.model,
           fb: r.fb,
-          ms: r.ms,
-          st: r.st,
+          ms: Math.round(r.ms),
+          st: Math.round(r.st),
           res: r.res,
           json_text: r.json,
         }))
@@ -345,16 +343,37 @@ class HelpdeskStore {
     }
     if (seed.logs.out.length) {
       const res = await supabase.from('logs_outbound').insert(
-        seed.logs.out.map((r) => ({ at_ms: r.at, s: r.s, w: r.w, r: r.r, incident_id: r.id || '' }))
+        seed.logs.out.map((r) => ({
+          at_ms: Math.round(r.at),
+          s: r.s,
+          w: r.w,
+          r: r.r,
+          incident_id: r.id || '',
+        }))
       );
       if (res.error) throw res.error;
     }
     if (seed.logs.run.length) {
       const res = await supabase.from('logs_runs').insert(
-        seed.logs.run.map((r) => ({ at_ms: r.at, n: r.n, c: r.c, ids: r.ids || '' }))
+        seed.logs.run.map((r) => ({
+          at_ms: Math.round(r.at),
+          n: Math.round(r.n),
+          c: Math.round(r.c),
+          ids: r.ids || '',
+        }))
       );
       if (res.error) throw res.error;
     }
+
+    // Mark database as fully seeded only after all rows succeed
+    const s2 = await supabase.from('app_meta').upsert({
+      id: 1,
+      sim_now: Math.round(seed.now),
+      next_inc_num: seed.next,
+      chat_solved: seed.chatSolved,
+      updated_at: new Date().toISOString(),
+    });
+    if (s2.error) throw s2.error;
 
     return clone(seed);
   }

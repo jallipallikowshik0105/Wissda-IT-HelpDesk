@@ -183,3 +183,10 @@ ALTER TABLE public.logs_inbound ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.logs_ai ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.logs_outbound ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.logs_runs ENABLE ROW LEVEL SECURITY;
+
+-- Explicit grants for service_role (used by the Node.js / Vercel backend)
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO service_role;
