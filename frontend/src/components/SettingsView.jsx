@@ -135,6 +135,8 @@ export function SettingsView({
             {outlookStatus?.webhookUrl && (
               <p className="mute" style={{ wordBreak: 'break-all' }}>
                 Webhook URL: <code>{outlookStatus.webhookUrl}</code>
+                <br />
+                Auto-renewed daily at 06:00 UTC via Vercel Cron — no manual renewal needed.
               </p>
             )}
             {outlookStatus?.error && (

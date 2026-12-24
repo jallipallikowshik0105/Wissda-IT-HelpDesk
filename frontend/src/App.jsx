@@ -1,18 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './lib/api.js';
 import { Header } from './components/Header.jsx';
-import { ClockBar } from './components/ClockBar.jsx';
 import { Toast } from './components/Toast.jsx';
 import { HomeView } from './components/HomeView.jsx';
 import { QueueView } from './components/QueueView.jsx';
 import { DetailView } from './components/DetailView.jsx';
-import { MailboxView } from './components/MailboxView.jsx';
 import { LogsView } from './components/LogsView.jsx';
 import { SettingsView } from './components/SettingsView.jsx';
 
 const INITIAL_UI = {
   tab: 'All',
   q: '',
+  sort: 'newest',
   page: 0,
   ck: {},
   range: '30',
@@ -26,18 +25,11 @@ const INITIAL_UI = {
   prev: 'fix',
 };
 
-const INITIAL_MAIL = {
-  sel: 'new',
-  subject: '',
-  body: '',
-  reply: '',
-};
-
 const AUTO_REFRESH_MS = 20_000;
 
 export default function App() {
   const [data, setData] = useState(null);
-  const [storageMode, setStorageMode] = useState('');
+  const [mailbox, setMailbox] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -45,7 +37,6 @@ export default function App() {
   const [view, setView] = useState('home');
   const [selectedId, setSelectedId] = useState(null);
   const [ui, setUi] = useState(INITIAL_UI);
-  const [mail, setMail] = useState(INITIAL_MAIL);
   const [toastMsg, setToastMsg] = useState('');
   const toastTimer = useRef(null);
   const busyRef = useRef(false);
@@ -66,7 +57,7 @@ export default function App() {
     try {
       setError('');
       const [health, state] = await Promise.all([api.health(), api.getState()]);
-      setStorageMode(health.storage || '');
+      setMailbox(health.mailbox || '');
       setData(state);
     } catch (err) {
       setError(
@@ -136,7 +127,6 @@ export default function App() {
   );
 
   const patchUi = (patch) => setUi((prev) => ({ ...prev, ...patch }));
-  const patchMail = (patch) => setMail((prev) => ({ ...prev, ...patch }));
 
   const navigate = (nextView) => {
     setView(nextView);
@@ -157,11 +147,6 @@ export default function App() {
   const findQuery = (query) => {
     patchUi({ q: query, tab: 'All', page: 0, ck: {} });
     navigate('queue');
-  };
-
-  const openMailThread = (id) => {
-    patchMail({ sel: id, reply: '' });
-    navigate('mail');
   };
 
   if (error) {
@@ -206,16 +191,24 @@ export default function App() {
 
   return (
     <>
-      <Header view={view} onNavigate={navigate} />
+      <Header
+        view={view}
+        onNavigate={navigate}
+        busy={busy}
+        refreshing={refreshing}
+        autoRefresh={autoRefresh}
+        onToggleAutoRefresh={() => setAutoRefresh((v) => !v)}
+        onRefresh={() => refreshState({ showFeedback: true })}
+      />
 
       <main style={{ flex: '1 0 auto', width: '100%' }}>
         {view === 'home' && (
           <HomeView
             state={data}
             ui={ui}
+            mailbox={mailbox}
             busy={busy}
             onUiChange={patchUi}
-            onNavigate={navigate}
             onOpenIncident={openIncident}
             onOpenTab={openTab}
             onFind={findQuery}
@@ -263,34 +256,6 @@ export default function App() {
                 () => patchUi({ draft: '' })
               )
             }
-            onOpenMailThread={openMailThread}
-          />
-        )}
-
-        {view === 'mail' && (
-          <MailboxView
-            state={data}
-            mail={mail}
-            busy={busy}
-            onMailChange={patchMail}
-            onSendMail={(subject, body) =>
-              runAction(
-                () => api.sendMail({ subject, body }),
-                (res) =>
-                  patchMail({
-                    subject: '',
-                    body: '',
-                    sel: res?.selectedThread || 'new',
-                  })
-              )
-            }
-            onReplyMail={(incidentId, body) =>
-              runAction(
-                () => api.replyMail({ incidentId, body }),
-                () => patchMail({ reply: '' })
-              )
-            }
-            onOpenIncident={openIncident}
           />
         )}
 
@@ -318,28 +283,6 @@ export default function App() {
       </main>
 
       <Toast message={toastMsg} />
-
-      <ClockBar
-        now={data.now}
-        storageMode={storageMode}
-        busy={busy}
-        refreshing={refreshing}
-        autoRefresh={autoRefresh}
-        onToggleAutoRefresh={() => setAutoRefresh((v) => !v)}
-        onRefresh={() => refreshState({ showFeedback: true })}
-        onAdvance={(hours) => runAction(() => api.advanceClock(hours))}
-        onReset={() =>
-          runAction(
-            () => api.resetAll(),
-            () => {
-              setUi(INITIAL_UI);
-              setMail(INITIAL_MAIL);
-              setSelectedId(null);
-              navigate('home');
-            }
-          )
-        }
-      />
     </>
   );
 }

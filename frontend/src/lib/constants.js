@@ -40,7 +40,6 @@ export const VPN_STEPS = [
 
 export const NAV = [
   ['home', 'Home'],
-  ['mail', 'Employee mailbox'],
   ['queue', 'Incidents'],
   ['logs', 'Logs'],
   ['settings', 'Settings'],

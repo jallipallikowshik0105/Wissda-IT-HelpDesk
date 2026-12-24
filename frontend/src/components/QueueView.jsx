@@ -8,6 +8,8 @@ const TAB_LABELS = {
   'On hold': 'On hold (quick fix sent)',
 };
 
+const PRI_RANK = { Critical: 0, High: 1, Moderate: 2, Low: 3 };
+
 export function QueueView({
   state,
   ui,
@@ -19,6 +21,7 @@ export function QueueView({
   onToast,
 }) {
   const q = ui.q.toLowerCase();
+  const sortMode = ui.sort || 'newest';
   const filtered = state.incs
     .filter(
       (x) =>
@@ -29,7 +32,23 @@ export function QueueView({
             .toLowerCase()
             .includes(q))
     )
-    .sort((a, b) => b.updated - a.updated);
+    .sort((a, b) => {
+      if (sortMode === 'oldest') {
+        return a.created - b.created || a.id.localeCompare(b.id);
+      }
+      if (sortMode === 'updated') {
+        return b.updated - a.updated || b.id.localeCompare(a.id);
+      }
+      if (sortMode === 'priority') {
+        return (
+          (PRI_RANK[a.pri] ?? 9) - (PRI_RANK[b.pri] ?? 9) ||
+          b.created - a.created ||
+          b.id.localeCompare(a.id)
+        );
+      }
+      // Default: newest created first, tie-broken by highest incident ID
+      return b.created - a.created || b.id.localeCompare(a.id);
+    });
 
   const maxPage = Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1);
   const page = Math.min(ui.page, maxPage);
@@ -73,8 +92,20 @@ export function QueueView({
               value={ui.q}
               onChange={(e) => onUiChange({ q: e.target.value, page: 0 })}
               placeholder="Search number, caller or problem"
-              style={{ width: 'min(340px, 80vw)' }}
+              style={{ width: 'min(300px, 80vw)' }}
             />
+          </label>
+          <label>
+            <span className="sr">Sort incidents</span>
+            <select
+              value={sortMode}
+              onChange={(e) => onUiChange({ sort: e.target.value, page: 0 })}
+            >
+              <option value="newest">Newest first</option>
+              <option value="updated">Recently updated</option>
+              <option value="oldest">Oldest first</option>
+              <option value="priority">Priority (highest)</option>
+            </select>
           </label>
           <button type="button" className="b p" onClick={() => onNavigate('home')}>
             Report a problem

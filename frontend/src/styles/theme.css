@@ -622,7 +622,7 @@ tbody tr {
 #toast {
   position: fixed;
   right: 20px;
-  bottom: 84px;
+  bottom: 24px;
   z-index: 9;
   display: grid;
   gap: 8px;

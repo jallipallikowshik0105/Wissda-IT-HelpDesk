@@ -6,9 +6,9 @@ import { LegendItem } from './Pills.jsx';
 export function HomeView({
   state,
   ui,
+  mailbox,
   busy,
   onUiChange,
-  onNavigate,
   onOpenIncident,
   onOpenTab,
   onFind,
@@ -119,16 +119,11 @@ export function HomeView({
               ))}
             </div>
             <p>
-              Prefer email?{' '}
-              <button
-                type="button"
-                className="ln"
-                style={{ color: 'var(--sun)' }}
-                onClick={() => onNavigate('mail')}
-              >
-                Send one from the employee mailbox
-              </button>{' '}
-              and follow it all the way to a closed incident.
+              Prefer email? Send a message to{' '}
+              <b style={{ color: 'var(--sun)' }}>
+                {mailbox || 'the IT help desk mailbox'}
+              </b>{' '}
+              and we&apos;ll reply with an incident number and troubleshooting steps.
             </p>
           </div>
 

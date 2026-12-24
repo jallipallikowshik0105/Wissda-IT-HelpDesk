@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { H, ME, PRI, STATES, TAX } from '../lib/constants.js';
+import { H, PRI, STATES, TAX } from '../lib/constants.js';
 import { dur, fmt, hrs, isMissed, isOpen, timerLabel } from '../lib/format.js';
 import { EventCard } from './EventCard.jsx';
 import { KeyValue, StatePill, TagPill } from './Pills.jsx';
@@ -14,7 +14,6 @@ export function DetailView({
   onSetState,
   onUpdateIncident,
   onPostMessage,
-  onOpenMailThread,
 }) {
   const draftRef = useRef(null);
   const x = state.incs.find((item) => item.id === incidentId);
@@ -221,15 +220,6 @@ export function DetailView({
               {fixEvent ? fmt(fixEvent.at) : 'Not sent'}
             </KeyValue>
             <KeyValue label="Hold reason">{onHold ? 'Awaiting Caller' : 'None'}</KeyValue>
-            {onHold && x.caller === ME && (
-              <button
-                type="button"
-                className="b"
-                onClick={() => onOpenMailThread(x.id)}
-              >
-                Reply as {ME.split(' ')[0]}
-              </button>
-            )}
           </section>
 
           <section className="card st" style={{ gap: 9 }}>
