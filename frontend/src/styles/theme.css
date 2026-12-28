@@ -706,6 +706,34 @@ tbody tr {
   box-shadow: 0 20px 50px rgba(6, 30, 35, 0.35);
 }
 
+/* Hide Edge/IE built-in password reveal icon so only one eye icon shows */
+input[type='password']::-ms-reveal,
+input[type='password']::-ms-clear {
+  display: none;
+}
+
+.pwd-eye-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 0;
+  background: none;
+  color: var(--mute);
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  padding: 0;
+}
+
+.pwd-eye-btn:hover {
+  color: var(--ink);
+  background: var(--bg);
+}
+
 @media (max-width: 600px) {
   header {
     padding-bottom: 6px;
