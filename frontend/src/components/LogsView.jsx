@@ -160,7 +160,7 @@ export function LogsView({ state, ui, onUiChange, onOpenIncident }) {
             <input
               value={ui.logQ}
               onChange={(e) => onUiChange({ logQ: e.target.value })}
-              placeholder="INC00"
+              placeholder="WSD-"
             />
           </label>
           <label className="f">

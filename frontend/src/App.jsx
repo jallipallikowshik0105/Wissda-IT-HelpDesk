@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from './lib/api.js';
+import { api, getAuthToken, setAuthToken, setUnauthorizedHandler } from './lib/api.js';
 import { Header } from './components/Header.jsx';
 import { Toast } from './components/Toast.jsx';
 import { HomeView } from './components/HomeView.jsx';
@@ -7,6 +7,8 @@ import { QueueView } from './components/QueueView.jsx';
 import { DetailView } from './components/DetailView.jsx';
 import { LogsView } from './components/LogsView.jsx';
 import { SettingsView } from './components/SettingsView.jsx';
+import { LoginView } from './components/LoginView.jsx';
+import { TrackingView } from './components/TrackingView.jsx';
 
 const INITIAL_UI = {
   tab: 'All',
@@ -27,7 +29,33 @@ const INITIAL_UI = {
 
 const AUTO_REFRESH_MS = 20_000;
 
+function parseTrackingRoute() {
+  const m = window.location.pathname.match(/^\/track\/([^/?#]+)/i);
+  if (!m) return null;
+  const params = new URLSearchParams(window.location.search);
+  return {
+    ticketId: decodeURIComponent(m[1]),
+    token: params.get('t') || '',
+  };
+}
+
 export default function App() {
+  const trackingRoute = parseTrackingRoute();
+  if (trackingRoute) {
+    return (
+      <TrackingView
+        ticketId={trackingRoute.ticketId}
+        token={trackingRoute.token}
+      />
+    );
+  }
+
+  return <HelpdeskApp />;
+}
+
+function HelpdeskApp() {
+  const [authChecking, setAuthChecking] = useState(true);
+  const [currentUser, setCurrentUser] = useState(null);
   const [data, setData] = useState(null);
   const [mailbox, setMailbox] = useState('');
   const [error, setError] = useState('');
@@ -46,6 +74,23 @@ export default function App() {
     busyRef.current = busy;
   }, [busy]);
 
+  const handleLogout = useCallback(() => {
+    api.logout().catch(() => {});
+    setAuthToken('');
+    setCurrentUser(null);
+    setData(null);
+    setSelectedId(null);
+    setView('home');
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setAuthToken('');
+      setCurrentUser(null);
+      setData(null);
+    });
+  }, []);
+
   const showToast = useCallback((msg) => {
     if (!msg) return;
     setToastMsg(msg);
@@ -53,46 +98,79 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToastMsg(''), 5500);
   }, []);
 
-  const loadInitial = useCallback(async () => {
+  const loadWorkspace = useCallback(async () => {
     try {
       setError('');
       const [health, state] = await Promise.all([api.health(), api.getState()]);
       setMailbox(health.mailbox || '');
       setData(state);
     } catch (err) {
+      if (err?.status === 401) return;
       setError(
-        err?.message || 'Unable to connect to the Node.js backend at http://localhost:4000.'
+        err?.message || 'Unable to connect to the Node.js backend.'
       );
     }
   }, []);
 
+  // Verify existing session token on initial load
   useEffect(() => {
-    loadInitial();
-  }, [loadInitial]);
+    let active = true;
+    const token = getAuthToken();
+    if (!token) {
+      setAuthChecking(false);
+      return undefined;
+    }
+    api
+      .me()
+      .then((res) => {
+        if (!active) return;
+        setCurrentUser(res.user);
+      })
+      .catch(() => {
+        if (!active) return;
+        setAuthToken('');
+        setCurrentUser(null);
+      })
+      .finally(() => {
+        if (active) setAuthChecking(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Load workspace once signed in
+  useEffect(() => {
+    if (currentUser) {
+      loadWorkspace();
+    }
+  }, [currentUser, loadWorkspace]);
 
   // Silent background refresh (preserves drafts, search, and open view)
-  const refreshState = useCallback(async ({ showFeedback = false } = {}) => {
-    if (busyRef.current || refreshingRef.current) return;
-    try {
-      refreshingRef.current = true;
-      setRefreshing(true);
-      const state = await api.getState();
-      // Only apply if a user mutation didn't start while we were fetching
-      if (!busyRef.current && state) {
-        setData(state);
-        if (showFeedback) showToast('Refreshed.');
+  const refreshState = useCallback(
+    async ({ showFeedback = false } = {}) => {
+      if (busyRef.current || refreshingRef.current || !currentUser) return;
+      try {
+        refreshingRef.current = true;
+        setRefreshing(true);
+        const state = await api.getState();
+        if (!busyRef.current && state) {
+          setData(state);
+          if (showFeedback) showToast('Refreshed.');
+        }
+      } catch {
+        if (showFeedback) showToast('Could not refresh right now.');
+      } finally {
+        refreshingRef.current = false;
+        setRefreshing(false);
       }
-    } catch {
-      if (showFeedback) showToast('Could not refresh right now.');
-    } finally {
-      refreshingRef.current = false;
-      setRefreshing(false);
-    }
-  }, [showToast]);
+    },
+    [showToast, currentUser]
+  );
 
   // Auto-refresh every 20 seconds while tab is visible (and immediately on tab focus)
   useEffect(() => {
-    if (!autoRefresh || !data || error) return undefined;
+    if (!autoRefresh || !currentUser || !data || error) return undefined;
 
     const tick = () => {
       if (!document.hidden) refreshState();
@@ -107,7 +185,7 @@ export default function App() {
       clearInterval(id);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [autoRefresh, data, error, refreshState]);
+  }, [autoRefresh, currentUser, data, error, refreshState]);
 
   const runAction = useCallback(
     async (fn, onResult) => {
@@ -129,6 +207,7 @@ export default function App() {
   const patchUi = (patch) => setUi((prev) => ({ ...prev, ...patch }));
 
   const navigate = (nextView) => {
+    if (nextView === 'settings' && currentUser?.role !== 'Admin') return;
     setView(nextView);
     window.scrollTo(0, 0);
   };
@@ -149,21 +228,50 @@ export default function App() {
     navigate('queue');
   };
 
+  if (authChecking) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          background: 'var(--deep)',
+          display: 'grid',
+          placeItems: 'center',
+          color: '#D3E8E8',
+          fontWeight: 600,
+        }}
+      >
+        Loading Wissda IT Help Desk...
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <LoginView
+        onLoggedIn={(user) => {
+          setCurrentUser(user);
+          setView('home');
+        }}
+      />
+    );
+  }
+
   if (error) {
     return (
       <>
-        <Header view={view} onNavigate={navigate} />
+        <Header
+          view={view}
+          onNavigate={navigate}
+          currentUser={currentUser}
+          onLogout={handleLogout}
+        />
         <main style={{ flex: '1 0 auto', width: '100%' }}>
           <div className="wrap">
             <section className="card st" style={{ background: '#FFE3DB' }}>
               <h1>Could not connect to backend API</h1>
               <p>{error}</p>
-              <p className="mute">
-                Start the Node.js server with <code>npm run dev:backend</code> (port 4000) and
-                refresh this page.
-              </p>
               <div>
-                <button type="button" className="b r" onClick={loadInitial}>
+                <button type="button" className="b r" onClick={loadWorkspace}>
                   Retry
                 </button>
               </div>
@@ -177,7 +285,12 @@ export default function App() {
   if (!data) {
     return (
       <>
-        <Header view={view} onNavigate={navigate} />
+        <Header
+          view={view}
+          onNavigate={navigate}
+          currentUser={currentUser}
+          onLogout={handleLogout}
+        />
         <main style={{ flex: '1 0 auto', width: '100%' }}>
           <div className="wrap">
             <section className="card">
@@ -194,6 +307,8 @@ export default function App() {
       <Header
         view={view}
         onNavigate={navigate}
+        currentUser={currentUser}
+        onLogout={handleLogout}
         busy={busy}
         refreshing={refreshing}
         autoRefresh={autoRefresh}
@@ -244,9 +359,12 @@ export default function App() {
             incidentId={selectedId}
             ui={ui}
             busy={busy}
+            currentUser={currentUser}
             onUiChange={patchUi}
             onNavigate={navigate}
-            onSetState={(id, st) => runAction(() => api.setIncidentState(id, st))}
+            onSetState={(id, st, extra) =>
+              runAction(() => api.setIncidentState(id, st, extra))
+            }
             onUpdateIncident={(id, patch) =>
               runAction(() => api.updateIncident(id, patch))
             }
@@ -256,6 +374,7 @@ export default function App() {
                 () => patchUi({ draft: '' })
               )
             }
+            onToast={showToast}
           />
         )}
 
@@ -268,16 +387,19 @@ export default function App() {
           />
         )}
 
-        {view === 'settings' && (
+        {view === 'settings' && currentUser.role === 'Admin' && (
           <SettingsView
             state={data}
             ui={ui}
             busy={busy}
+            currentUser={currentUser}
             onUiChange={patchUi}
             onUpdateSettings={(patch) => runAction(() => api.updateSettings(patch))}
             onTestConnection={() => runAction(() => api.testConnection())}
             onOutlookSubscribe={() => runAction(() => api.outlookSubscribe())}
             onOutlookSync={() => runAction(() => api.outlookSync())}
+            onToast={showToast}
+            onRefreshState={() => refreshState({ showFeedback: false })}
           />
         )}
       </main>

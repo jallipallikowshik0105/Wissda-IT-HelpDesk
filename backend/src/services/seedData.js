@@ -16,7 +16,7 @@ export function buildSeedEvents(x, cfg) {
         subject: x.subj,
         b: 'Hi team, since this morning my VPN shows "connection failed" when I sign in from home. I have restarted the laptop once. I need the shared drive for a report today.',
       },
-      { t: 'sys', at: a, b: 'INC0010054 created from the email. State set to New.' },
+      { t: 'sys', at: a, b: 'WSD-10054 created from the email. State set to New.' },
       {
         t: 'ai',
         at: a,
@@ -270,13 +270,13 @@ export function createSeedState() {
   }
 
   out.sort((a, b) => a.created - b.created).forEach((x, i) => {
-    x.id = 'INC00' + (9832 + i + 1e5 + '').slice(1);
+    x.id = 'WSD-' + (9832 + i + 1e5 + '').slice(1);
   });
   const a = out.find((x) => x.vpn);
-  const b = out.find((x) => x.id === 'INC0010054');
+  const b = out.find((x) => x.id === 'WSD-10054');
   if (a && b && a !== b) {
     b.id = a.id;
-    a.id = 'INC0010054';
+    a.id = 'WSD-10054';
   }
 
   // Materialize timeline events for all incidents

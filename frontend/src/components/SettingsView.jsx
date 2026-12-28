@@ -4,16 +4,20 @@ import { fmt, noteText } from '../lib/format.js';
 import { api } from '../lib/api.js';
 import { OutboundBody } from './EventCard.jsx';
 import { StatePill } from './Pills.jsx';
+import { UsersTab } from './UsersTab.jsx';
 
 export function SettingsView({
   state,
   ui,
   busy,
+  currentUser,
   onUiChange,
   onUpdateSettings,
   onTestConnection,
   onOutlookSubscribe,
   onOutlookSync,
+  onToast,
+  onRefreshState,
 }) {
   const c = state.cfg;
   const [localTh, setLocalTh] = useState(c.th);
@@ -72,6 +76,7 @@ export function SettingsView({
             ['mail', 'Outlook mailbox'],
             ['ai', 'AI and auto-close'],
             ['tpl', 'Email template'],
+            ['users', 'Users & roles'],
           ].map(([k, label]) => (
             <button
               key={k}
@@ -394,10 +399,10 @@ export function SettingsView({
               </div>
             </div>
             <div className="card st mail">
-              <b>RE: VPN says connection failed [INC0010054]</b>
+              <b>RE: VPN says connection failed [WSD-10054]</b>
               <div>Hi Rahul,</div>
               <OutboundBody
-                incId="INC0010054"
+                incId="WSD-10054"
                 fixHead={localHead}
                 event={{
                   kind: ui.prev,
@@ -410,6 +415,14 @@ export function SettingsView({
             </div>
           </section>
         </div>
+      )}
+
+      {ui.set === 'users' && (
+        <UsersTab
+          currentUser={currentUser}
+          onToast={onToast}
+          onRefreshState={onRefreshState}
+        />
       )}
     </div>
   );

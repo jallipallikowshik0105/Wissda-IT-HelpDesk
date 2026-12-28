@@ -198,6 +198,20 @@ CREATE TABLE IF NOT EXISTS public.processed_graph_messages (
 
 ALTER TABLE public.processed_graph_messages ENABLE ROW LEVEL SECURITY;
 
+-- 12. Users and roles (Login & RBAC)
+CREATE TABLE IF NOT EXISTS public.app_users (
+  id              BIGSERIAL PRIMARY KEY,
+  name            TEXT NOT NULL,
+  email           TEXT UNIQUE NOT NULL,
+  role            TEXT NOT NULL CHECK (role IN ('Admin', 'Technician', 'Viewer')),
+  password_hash   TEXT NOT NULL,
+  active          BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_app_users_email ON public.app_users(LOWER(email));
+ALTER TABLE public.app_users ENABLE ROW LEVEL SECURITY;
+
 -- Explicit grants for service_role (used by the Node.js / Vercel backend)
 GRANT USAGE ON SCHEMA public TO service_role;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;

@@ -9,14 +9,20 @@ export function DetailView({
   incidentId,
   ui,
   busy,
+  currentUser,
   onUiChange,
   onNavigate,
   onSetState,
   onUpdateIncident,
   onPostMessage,
+  onToast,
 }) {
   const draftRef = useRef(null);
   const [evFilter, setEvFilter] = useState('All');
+  const [resolveOpen, setResolveOpen] = useState(false);
+  const [resolutionNotes, setResolutionNotes] = useState('');
+  const [resolveError, setResolveError] = useState('');
+
   const x = state.incs.find((item) => item.id === incidentId);
 
   if (!x) {
@@ -24,7 +30,7 @@ export function DetailView({
       <div className="wrap">
         <div className="card st">
           <h1>Incident not found</h1>
-          <p className="mute">It may have been reset.</p>
+          <p className="mute">It may have been removed.</p>
           <div>
             <button type="button" className="b p" onClick={() => onNavigate('queue')}>
               Back to incidents
@@ -34,6 +40,13 @@ export function DetailView({
       </div>
     );
   }
+
+  const isAdmin = currentUser?.role === 'Admin';
+  const isViewer = currentUser?.role === 'Viewer';
+  const actorLabel = isAdmin ? 'Admin' : currentUser?.name || 'Technician';
+  const canReply =
+    !isViewer && (isAdmin || !x.tech || x.tech === currentUser?.name);
+  const canEditDetails = !isViewer && (isAdmin || !x.tech || x.tech === currentUser?.name);
 
   const allEvents = x.ev || [];
   const events = allEvents.filter((ev) => {
@@ -54,7 +67,10 @@ export function DetailView({
       ? x.due - state.now
       : null;
   const missed = isMissed(x, state.now);
-  const fixEvent = events.find((e) => e.kind === 'fix');
+  const fixEvent = allEvents.find((e) => e.kind === 'fix');
+  const lastResolution = [...allEvents]
+    .reverse()
+    .find((e) => e.t === 'out' && e.kind === 'closed' && e.note);
 
   const switchMode = (mode) => {
     onUiChange({ mode });
@@ -63,8 +79,37 @@ export function DetailView({
 
   const handlePost = (e) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || !canReply) return;
     onPostMessage(x.id, ui.mode, ui.draft);
+  };
+
+  const openResolveModal = () => {
+    setResolutionNotes('');
+    setResolveError('');
+    setResolveOpen(true);
+  };
+
+  const handleResolveSubmit = async (e) => {
+    e.preventDefault();
+    const notes = resolutionNotes.trim();
+    if (!notes) {
+      setResolveError('Please enter resolution notes explaining how the issue was fixed.');
+      return;
+    }
+    setResolveError('');
+    await onSetState(x.id, 'Resolved', { resolutionNotes: notes });
+    setResolveOpen(false);
+  };
+
+  const handleCopyTrackingLink = async () => {
+    if (!x.trackingPath) return;
+    const fullUrl = `${window.location.origin}${x.trackingPath}`;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      onToast?.(`Tracking link for ${x.id} copied.`);
+    } catch {
+      onToast?.('Your browser blocked copying.');
+    }
   };
 
   return (
@@ -84,43 +129,53 @@ export function DetailView({
               <h1>{x.subj}</h1>
               <p style={{ color: '#D3E8E8', fontSize: 17 }}>
                 {x.id}, opened by {x.caller}
+                {x.tech ? ` · Assigned to ${x.tech}` : ' · Unassigned'}
               </p>
             </div>
             <div className="row">
-              <button type="button" className="b d" onClick={() => switchMode('reply')}>
-                Reply
-              </button>
-              <button type="button" className="b d" onClick={() => switchMode('note')}>
-                Internal note
-              </button>
-              {isOpen(x) ? (
-                <button
-                  type="button"
-                  className="b y"
-                  disabled={busy}
-                  onClick={() => onSetState(x.id, 'Resolved')}
-                >
-                  Resolve
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="b d"
-                  disabled={busy}
-                  onClick={() => onSetState(x.id, 'In progress')}
-                >
-                  Reopen
+              {x.trackingPath && (
+                <button type="button" className="b d" onClick={handleCopyTrackingLink}>
+                  Copy tracking link
                 </button>
               )}
-              {x.state !== 'Closed' && (
-                <button
-                  type="button"
-                  className="b d"
-                  disabled={busy}
-                  onClick={() => onSetState(x.id, 'Closed')}
-                >
-                  Close
-                </button>
+              {canReply && (
+                <>
+                  <button type="button" className="b d" onClick={() => switchMode('reply')}>
+                    Reply
+                  </button>
+                  <button type="button" className="b d" onClick={() => switchMode('note')}>
+                    Internal note
+                  </button>
+                  {isOpen(x) ? (
+                    <button
+                      type="button"
+                      className="b y"
+                      disabled={busy}
+                      onClick={openResolveModal}
+                    >
+                      Resolve
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="b d"
+                      disabled={busy}
+                      onClick={() => onSetState(x.id, 'In progress')}
+                    >
+                      Reopen
+                    </button>
+                  )}
+                  {x.state !== 'Closed' && (
+                    <button
+                      type="button"
+                      className="b d"
+                      disabled={busy}
+                      onClick={() => onSetState(x.id, 'Closed')}
+                    >
+                      Close
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -175,59 +230,93 @@ export function DetailView({
             />
           ))}
 
-          <form
-            onSubmit={handlePost}
-            className="st"
-            style={{
-              marginLeft: 29,
-              border: '2px solid var(--ink)',
-              borderRadius: 14,
-              padding: '16px 20px',
-              background: isReply ? '#fff' : '#D2F2EF',
-            }}
-          >
-            <div className="row tabs" style={{ gap: 6 }}>
-              <button
-                type="button"
-                aria-pressed={isReply}
-                onClick={() => switchMode('reply')}
-              >
-                Public reply (emails caller)
-              </button>
-              <button
-                type="button"
-                aria-pressed={!isReply}
-                onClick={() => switchMode('note')}
-              >
-                Internal work note
-              </button>
+          {canReply ? (
+            <form
+              onSubmit={handlePost}
+              className="st"
+              style={{
+                marginLeft: 29,
+                border: '2px solid var(--ink)',
+                borderRadius: 14,
+                padding: '16px 20px',
+                background: isReply ? '#fff' : '#D2F2EF',
+              }}
+            >
+              <div className="row sb">
+                <div className="row tabs" style={{ gap: 6 }}>
+                  <button
+                    type="button"
+                    aria-pressed={isReply}
+                    onClick={() => switchMode('reply')}
+                  >
+                    Public reply (emails caller)
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={!isReply}
+                    onClick={() => switchMode('note')}
+                  >
+                    Internal work note
+                  </button>
+                </div>
+                <span className="mute" style={{ fontSize: 14 }}>
+                  Posting as <b>{actorLabel}</b>
+                </span>
+              </div>
+              <textarea
+                ref={draftRef}
+                rows={4}
+                aria-label="Message"
+                value={ui.draft}
+                onChange={(e) => onUiChange({ draft: e.target.value })}
+                placeholder={
+                  isReply
+                    ? `Write to ${x.caller.split(' ')[0]} as ${actorLabel}`
+                    : `Write a note for the IT team as ${actorLabel}`
+                }
+              />
+              <div className="row sb">
+                <span>
+                  {isReply
+                    ? isAdmin
+                      ? 'Sent as Admin — the caller gets this on the same email thread.'
+                      : `Sent as ${actorLabel} — the caller gets this on the same email thread.`
+                    : `Only the IT team can see this (logged as ${actorLabel}).`}
+                </span>
+                <button type="submit" className="b p" disabled={busy}>
+                  {isReply ? 'Send reply' : 'Save note'}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div
+              className="card"
+              style={{
+                marginLeft: 29,
+                background: '#FFEFC7',
+                color: '#5A3800',
+              }}
+            >
+              {isViewer
+                ? 'You are signed in as a Viewer (read-only access).'
+                : `This ticket is assigned to ${x.tech}. Only ${x.tech} or an Admin can reply or resolve it.`}
             </div>
-            <textarea
-              ref={draftRef}
-              rows={4}
-              aria-label="Message"
-              value={ui.draft}
-              onChange={(e) => onUiChange({ draft: e.target.value })}
-              placeholder={
-                isReply
-                  ? `Write to ${x.caller.split(' ')[0]}`
-                  : 'Write a note for the IT team'
-              }
-            />
-            <div className="row sb">
-              <span>
-                {isReply
-                  ? 'The caller gets this by email on the same thread.'
-                  : 'Only the IT team can see this.'}
-              </span>
-              <button type="submit" className="b p" disabled={busy}>
-                {isReply ? 'Send reply' : 'Save note'}
-              </button>
-            </div>
-          </form>
+          )}
         </div>
 
         <aside className="st" style={{ gap: 16 }}>
+          {lastResolution && (
+            <section className="card st" style={{ background: '#D7F5E8', color: '#084D39', gap: 8 }}>
+              <h2>Resolution notes</h2>
+              <div className="pre" style={{ fontSize: 15 }}>
+                {lastResolution.note}
+              </div>
+              {lastResolution.who && (
+                <KeyValue label="Resolved by">{lastResolution.who}</KeyValue>
+              )}
+            </section>
+          )}
+
           <section className="card st" style={{ background: '#FFEFC7', gap: 9 }}>
             <h2>Auto-close timer</h2>
             <div className="big" style={{ fontSize: 29 }}>
@@ -299,7 +388,7 @@ export function DetailView({
               <b>Priority</b>
               <select
                 value={x.pri}
-                disabled={busy}
+                disabled={busy || !canEditDetails}
                 onChange={(e) => onUpdateIncident(x.id, { pri: e.target.value })}
               >
                 {PRI.map((p) => (
@@ -314,7 +403,7 @@ export function DetailView({
               <b>Assigned to</b>
               <select
                 value={x.tech || ''}
-                disabled={busy}
+                disabled={busy || !canEditDetails}
                 onChange={(e) => onUpdateIncident(x.id, { tech: e.target.value })}
               >
                 <option value="">Nobody yet</option>
@@ -336,7 +425,7 @@ export function DetailView({
               <b>Category</b>
               <select
                 value={x.cat}
-                disabled={busy}
+                disabled={busy || !canEditDetails}
                 onChange={(e) => onUpdateIncident(x.id, { cat: e.target.value })}
               >
                 {!x.cat && <option value="">Not set</option>}
@@ -352,7 +441,7 @@ export function DetailView({
               <b>Subcategory</b>
               <select
                 value={x.sub}
-                disabled={busy}
+                disabled={busy || !canEditDetails}
                 onChange={(e) => onUpdateIncident(x.id, { sub: e.target.value })}
               >
                 {(TAX[x.cat] || ['']).map((sub) => (
@@ -365,6 +454,63 @@ export function DetailView({
           </section>
         </aside>
       </div>
+
+      {resolveOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="resolve-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) setResolveOpen(false);
+          }}
+        >
+          <form className="modal-card st" onSubmit={handleResolveSubmit}>
+            <div className="row sb">
+              <h2 id="resolve-title">Resolve {x.id}</h2>
+              <button
+                type="button"
+                className="ln"
+                disabled={busy}
+                onClick={() => setResolveOpen(false)}
+              >
+                Cancel
+              </button>
+            </div>
+            <p className="mute">
+              Resolving as <b>{actorLabel}</b>. The resolution notes will be emailed to{' '}
+              <b>{x.caller}</b> on the same email thread.
+            </p>
+            <label className="f">
+              <b>Resolution notes (required)</b>
+              <textarea
+                rows={4}
+                required
+                autoFocus
+                placeholder="Explain what fixed the issue so the caller has a clear summary..."
+                value={resolutionNotes}
+                onChange={(e) => setResolutionNotes(e.target.value)}
+              />
+            </label>
+            {resolveError && (
+              <p style={{ color: '#B02E18', fontWeight: 600 }}>{resolveError}</p>
+            )}
+            <div className="row" style={{ justifyContent: 'flex-end', gap: 10 }}>
+              <button
+                type="button"
+                className="b"
+                disabled={busy}
+                onClick={() => setResolveOpen(false)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="b g" disabled={busy}>
+                Resolve &amp; email caller
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </>
   );
 }

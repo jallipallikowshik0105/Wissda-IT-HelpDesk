@@ -3,10 +3,25 @@ import { callGemini, jsonPayload, triageLocal } from './triageService.js';
 import { store } from './incidentStore.js';
 import { isGraphConfigured } from '../config/env.js';
 import { buildOutboundEmailHtml, sendGraphEmail } from './graphService.js';
+import { buildTrackingUrl, verifyTrackingToken } from './trackingToken.js';
 
 const isOpen = (x) => x.state !== 'Closed' && x.state !== 'Resolved';
 const isMissed = (x, now) => Boolean(x.miss) || (isOpen(x) && Boolean(x.due) && x.due < now);
 const noteText = (cfg) => cfg.note.replace(/\{days\}/g, cfg.days);
+
+// Only the assigned technician or Admin may reply/note on an incident.
+function resolveAuthorizedActor(x, requestedActor) {
+  const actor = String(requestedActor || '').trim();
+  if (actor === 'Admin') return 'Admin';
+  if (x.tech) {
+    if (!actor || actor === x.tech) return x.tech;
+    const err = new Error(`Only the assigned technician (${x.tech}) or Admin can reply to this incident.`);
+    err.status = 403;
+    throw err;
+  }
+  // Unassigned incident: Admin acts as Admin; Technician claims it under their own name
+  return actor || 'Admin';
+}
 
 function pickTech(cfg) {
   const active = Object.keys(cfg.techs).filter((t) => cfg.techs[t]);
@@ -86,11 +101,13 @@ async function mailOut(state, x, newEvents, e, label, atOverride = null) {
   if (x.callerEmail && isGraphConfigured) {
     try {
       const subject = `RE: ${x.subj} [${x.id}]`;
+      const trackingUrl = buildTrackingUrl(x.id);
       const html = buildOutboundEmailHtml({
         callerName: x.caller,
         incId: x.id,
         event: ev,
         fixHead: state.cfg.head,
+        trackingUrl,
       });
       await sendGraphEmail({
         to: x.callerEmail,
@@ -116,7 +133,7 @@ async function createIncident(
   state.now = Math.max(state.now, at);
 
   const x = {
-    id: 'INC00' + state.next++,
+    id: 'WSD-' + state.next++,
     subj,
     caller,
     callerEmail,
@@ -276,27 +293,42 @@ async function applyCallerReply(state, x, b, { graphMessageId = null, senderEmai
   return chip;
 }
 
-async function applySetState(state, x, st) {
+async function applySetState(state, x, st, { actor = null, resolutionNotes = '' } = {}) {
   if (st === x.state) return;
+  const who = actor === 'Admin' ? 'Admin' : x.tech || actor || USER;
   const newEvents = [];
   if (st === 'Resolved' || st === 'Closed') {
-    if (isOpen(x)) solve(x, st, x.tech || USER, null, state);
+    if (isOpen(x)) solve(x, st, x.tech || who, null, state);
     else x.state = st;
-    if (!x.tech && x.by === USER) x.tech = USER;
+    if (!x.tech && x.by === who && who !== 'Admin') x.tech = who;
+
+    const notes = String(resolutionNotes || '').trim();
     await mailOut(
       state,
       x,
       newEvents,
-      { kind: 'closed', b: st === 'Resolved' ? 'We believe this is fixed.' : '' },
+      {
+        kind: 'closed',
+        who,
+        b:
+          st === 'Resolved'
+            ? `Your incident ${x.id} has been resolved.`
+            : `Your incident ${x.id} has been closed.`,
+        ...(notes ? { note: notes } : {}),
+      },
       st === 'Resolved' ? 'Resolved' : 'Closed'
     );
+
+    const sysParts = [`${who} set the state to ${st}.`];
+    if (notes) sysParts.push(`Resolution notes: ${notes}`);
+    pushEv(x, newEvents, state, { t: 'sys', b: sysParts.join(' ') });
   } else {
     resume(x, state);
     if (!x.due) x.due = state.now + state.cfg.sla[x.pri] * H;
     if (st === 'On hold') hold(x, state);
     else x.state = st;
+    pushEv(x, newEvents, state, { t: 'sys', b: `${who} set the state to ${st}.` });
   }
-  pushEv(x, newEvents, state, { t: 'sys', b: `${USER} set the state to ${st}.` });
   await store.saveIncident(x, newEvents);
 }
 
@@ -327,7 +359,67 @@ async function runAutoCloseJob(state) {
 // ---------- Public Service Operations ----------
 
 export async function getState() {
-  return store.loadState();
+  const state = await store.loadState();
+  // Attach signed tracking URL to each incident for the technician Copy link button
+  state.incs = state.incs.map((x) => ({
+    ...x,
+    trackingPath: buildTrackingUrl(x.id, ''),
+  }));
+  return state;
+}
+
+export async function getPublicTicketView(ticketId, token) {
+  const id = String(ticketId || '').trim().toUpperCase();
+  if (!verifyTrackingToken(id, token)) {
+    const err = new Error('This tracking link is invalid or has expired.');
+    err.status = 403;
+    throw err;
+  }
+  const state = await store.loadState();
+  const x = state.incs.find((item) => item.id.toUpperCase() === id);
+  if (!x) {
+    const err = new Error('Ticket not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  // Strictly public timeline only — NO internal work notes ('note') and NO AI internal triage ('ai')
+  const publicEvents = (x.ev || [])
+    .filter((e) => e.t === 'in' || e.t === 'chat' || e.t === 'out')
+    .map((e) => ({
+      t: e.t,
+      at: e.at,
+      who: e.who || null,
+      subject: e.subject || null,
+      b: e.b || '',
+      kind: e.kind || null,
+      steps: e.steps || null,
+      note: e.note || null,
+      chip: e.t === 'in' && e.chip ? e.chip : null,
+    }));
+
+  return {
+    id: x.id,
+    subj: x.subj,
+    caller: x.caller,
+    ch: x.ch,
+    state: x.state,
+    tech: x.tech || null,
+    created: x.created,
+    updated: x.updated,
+    solved: x.solved || null,
+    sent: x.sent || null,
+    closeAt: x.closeAt || null,
+    days: state.cfg.days,
+    fixHead: state.cfg.head,
+    events: publicEvents,
+  };
+}
+
+export async function syncTechnicianToConfig(name, active) {
+  const state = await store.loadState();
+  state.cfg.techs = { ...state.cfg.techs, [name]: Boolean(active) };
+  await store.saveConfig(state.cfg);
 }
 
 export async function chatAsk({ q, topic }) {
@@ -445,7 +537,7 @@ export async function sendMail({
     };
   }
 
-  const matched = (s.match(/INC\d{7}/i) || [])[0];
+  const matched = (s.match(/\b(?:WSD-\d{5,7}|INC\d{7})\b/i) || [])[0];
   const old = c.link && matched && state.incs.find((x) => x.id === matched.toUpperCase());
   const canLink =
     old &&
@@ -508,44 +600,70 @@ export async function replyMail({ incidentId, body }) {
   return { state, toast: chip || `Reply added to ${x.id}.` };
 }
 
-export async function postIncidentMessage(id, { mode, body }) {
+export async function postIncidentMessage(id, { mode, body, actor }) {
   const state = await store.loadState();
   const x = state.incs.find((item) => item.id === id);
   if (!x) throw new Error('Incident not found.');
   const b = String(body || '').trim();
   if (!b) throw new Error('Write a message first.');
 
+  const who = resolveAuthorizedActor(x, actor);
   const newEvents = [];
   if (mode === 'note') {
-    pushEv(x, newEvents, state, { t: 'note', who: USER, b });
+    pushEv(x, newEvents, state, { t: 'note', who, b });
   } else {
     if (x.state === 'New') {
-      assign(x, x.tech || USER);
+      if (who !== 'Admin') {
+        assign(x, x.tech || who);
+      }
       x.state = 'In progress';
       pushEv(x, newEvents, state, {
         t: 'sys',
-        b: `Assigned to ${x.tech}. State set to In progress.`,
+        b: x.tech
+          ? `Assigned to ${x.tech}. State set to In progress.`
+          : 'Admin started working on this. State set to In progress.',
       });
     }
-    await mailOut(state, x, newEvents, { kind: 'tech', who: USER, b }, 'Technician reply');
+    await mailOut(state, x, newEvents, { kind: 'tech', who, b }, who === 'Admin' ? 'Admin reply' : `${who} reply`);
   }
   await store.saveIncident(x, newEvents);
-  return { state, toast: mode === 'note' ? 'Note saved.' : `Reply sent to ${x.caller}.` };
+  return { state, toast: mode === 'note' ? 'Note saved.' : `Reply sent to ${x.caller} as ${who}.` };
 }
 
-export async function setIncidentState(id, newState) {
+export async function setIncidentState(id, newState, { actor, resolutionNotes } = {}) {
   const state = await store.loadState();
   const x = state.incs.find((item) => item.id === id);
   if (!x) throw new Error('Incident not found.');
-  if (newState === 'In progress' && !x.tech) x.tech = USER;
-  await applySetState(state, x, newState);
-  return { state, toast: `${x.id} is now ${newState}.` };
+
+  if (newState === 'Resolved' && isOpen(x)) {
+    const notes = String(resolutionNotes || '').trim();
+    if (!notes) {
+      const err = new Error('Please enter resolution notes before resolving.');
+      err.status = 400;
+      throw err;
+    }
+  }
+
+  const who = actor === 'Admin' ? 'Admin' : x.tech || actor || 'Admin';
+  if (newState === 'In progress' && !x.tech && who !== 'Admin') x.tech = who;
+  await applySetState(state, x, newState, {
+    actor: who,
+    resolutionNotes,
+  });
+  return {
+    state,
+    toast:
+      newState === 'Resolved'
+        ? `${x.id} resolved and resolution email sent to ${x.caller}.`
+        : `${x.id} is now ${newState}.`,
+  };
 }
 
 export async function updateIncident(id, patch) {
   const state = await store.loadState();
   const x = state.incs.find((item) => item.id === id);
   if (!x) throw new Error('Incident not found.');
+  const who = patch.actor === 'Admin' ? 'Admin' : x.tech || patch.actor || 'Admin';
   const newEvents = [];
 
   if ('tech' in patch) {
@@ -554,7 +672,7 @@ export async function updateIncident(id, patch) {
     if (v && x.state === 'New') x.state = 'In progress';
     pushEv(x, newEvents, state, {
       t: 'sys',
-      b: v ? `${USER} assigned this to ${v}.` : `${USER} removed the assignment.`,
+      b: v ? `${who} assigned this to ${v}.` : `${who} removed the assignment.`,
     });
   }
   if ('pri' in patch && patch.pri !== x.pri) {
@@ -563,20 +681,20 @@ export async function updateIncident(id, patch) {
     if (x.due != null) x.due += diff;
     if (x.remain != null) x.remain += diff;
     x.pri = v;
-    pushEv(x, newEvents, state, { t: 'sys', b: `${USER} changed the priority to ${v}.` });
+    pushEv(x, newEvents, state, { t: 'sys', b: `${who} changed the priority to ${v}.` });
   }
   if ('cat' in patch && TAX[patch.cat]) {
     x.cat = patch.cat;
     x.sub = TAX[patch.cat][0];
     pushEv(x, newEvents, state, {
       t: 'sys',
-      b: `${USER} changed the category to ${x.cat}, ${x.sub}.`,
+      b: `${who} changed the category to ${x.cat}, ${x.sub}.`,
     });
   } else if ('sub' in patch) {
     x.sub = patch.sub;
     pushEv(x, newEvents, state, {
       t: 'sys',
-      b: `${USER} changed the category to ${x.cat}, ${x.sub}.`,
+      b: `${who} changed the category to ${x.cat}, ${x.sub}.`,
     });
   }
 

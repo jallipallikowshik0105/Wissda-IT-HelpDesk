@@ -42,10 +42,23 @@ export function OutboundBody({ incId, event, fixHead }) {
   }
   if (event.kind === 'closed') {
     return (
-      <div>
-        {event.b || `We closed ${incId}.`} Reply to this email if the problem comes back and
-        we&apos;ll reopen it.
-      </div>
+      <>
+        <div>{event.b || `We closed ${incId}.`}</div>
+        {event.note && (
+          <div
+            className="pre"
+            style={{
+              background: '#D7F5E8',
+              color: '#084D39',
+              borderRadius: 8,
+              padding: '10px 14px',
+            }}
+          >
+            <b>Resolution notes:</b> {event.note}
+          </div>
+        )}
+        <div>Reply to this email if the problem comes back and we&apos;ll reopen it.</div>
+      </>
     );
   }
   return <div className="pre">{event.b}</div>;
@@ -63,6 +76,7 @@ const DOT_COLORS = {
 export function EventCard({ incident, event, fixHead }) {
   const firstName = (incident.caller || '').split(' ')[0];
   const color = DOT_COLORS[event.t] || '#8FA3AD';
+  const isAdmin = event.who === 'Admin';
   const heading = {
     in: `${event.who}${event.subject ? ' emailed the help desk' : ' replied'}`,
     chat: `Chat with ${event.who}`,
@@ -71,7 +85,9 @@ export function EventCard({ incident, event, fixHead }) {
     out:
       event.kind === 'tech'
         ? `${event.who} replied to ${firstName}`
-        : `Reply sent to ${firstName} on the same email thread`,
+        : event.kind === 'closed' && event.who
+          ? `${event.who} sent resolution email to ${firstName}`
+          : `Reply sent to ${firstName} on the same email thread`,
     note: `${event.who} added a note`,
   }[event.t];
 
@@ -82,7 +98,17 @@ export function EventCard({ incident, event, fixHead }) {
       <i style={{ background: color }} />
       <div style={isTeal ? { background: '#D2F2EF' } : undefined}>
         <div className="row sb">
-          <b>{heading}</b>
+          <div className="row" style={{ gap: 8 }}>
+            <b>{heading}</b>
+            {isAdmin && (event.t === 'out' || event.t === 'note') && (
+              <span
+                className="pill"
+                style={{ background: '#0C2B31', color: '#FFC845', fontSize: 12 }}
+              >
+                {event.t === 'note' ? 'Admin' : 'Admin replied'}
+              </span>
+            )}
+          </div>
           <span className="mute">{fmt(event.at)}</span>
         </div>
 
@@ -93,7 +119,7 @@ export function EventCard({ incident, event, fixHead }) {
               <TagPill text={`Quick fix emailed: ${event.sent ? 'yes' : 'no'}`} bg="#fff" />
             </div>
             {event.err ? (
-              <div>Both models were unavailable. The incident stays New for the IT team.</div>
+              <div>AI triage was unavailable. The incident stays New for the IT team.</div>
             ) : (
               <>
                 <div>{event.sum}</div>
@@ -106,9 +132,6 @@ export function EventCard({ incident, event, fixHead }) {
                   </span>
                   <span>
                     Category <b>{event.cat}</b>
-                  </span>
-                  <span>
-                    Model <b>{event.model}</b>
                   </span>
                 </div>
               </>

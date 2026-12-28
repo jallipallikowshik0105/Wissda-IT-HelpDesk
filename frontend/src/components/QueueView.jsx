@@ -349,7 +349,7 @@ export function QueueView({
                 <th>
                   <input
                     aria-label="Filter incident number"
-                    placeholder="INC..."
+                    placeholder="WSD-..."
                     value={colFilters.id}
                     onChange={(e) => setCol('id', e.target.value)}
                   />

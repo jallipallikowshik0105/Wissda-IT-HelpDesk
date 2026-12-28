@@ -21,6 +21,18 @@ const publicBaseUrl = (
   .trim()
   .replace(/\/+$/, '');
 
+const authSecret = (
+  process.env.AUTH_SECRET ||
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  azureClientSecret ||
+  'wissda-dev-secret-change-in-production'
+).trim();
+
+const trackingSecret = (
+  process.env.TRACKING_SECRET ||
+  crypto.createHash('sha256').update(`wissda-track:${authSecret}`).digest('hex')
+).trim();
+
 export const env = {
   port: Number(process.env.PORT || 4000),
   corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
@@ -36,6 +48,11 @@ export const env = {
   graphClientState: (process.env.GRAPH_WEBHOOK_CLIENT_STATE || derivedClientState).trim(),
   publicBaseUrl,
   cronSecret: (process.env.CRON_SECRET || '').trim(),
+  authSecret,
+  trackingSecret,
+  adminEmail: (process.env.ADMIN_EMAIL || 'admin@wissda.com').trim().toLowerCase(),
+  adminName: (process.env.ADMIN_NAME || 'System Admin').trim(),
+  adminPassword: (process.env.ADMIN_PASSWORD || 'Admin@2026').trim(),
 };
 
 export const isSupabaseConfigured = Boolean(

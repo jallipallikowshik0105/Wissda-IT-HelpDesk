@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import {
   getState,
+  getPublicTicketView,
+  syncTechnicianToConfig,
   chatAsk,
   chatYes,
   chatNo,
@@ -16,6 +18,15 @@ import {
   advanceClock,
   resetAll,
 } from '../services/helpdeskService.js';
+import {
+  authenticate,
+  createUser,
+  deleteUser,
+  listUsers,
+  requireAuth,
+  requireRole,
+  updateUser,
+} from '../services/authService.js';
 import { store } from '../services/incidentStore.js';
 import { env, isGraphConfigured } from '../config/env.js';
 import {
@@ -51,6 +62,15 @@ function resolveWebhookUrl(req) {
   return host ? `${proto}://${host}/api/outlook/webhook` : '';
 }
 
+function actorFromReq(req) {
+  if (req.user?.role === 'Admin') return 'Admin';
+  return req.user?.name || 'Admin';
+}
+
+// =============================================================================
+// PUBLIC ENDPOINTS (No login required)
+// =============================================================================
+
 router.get('/health', (_req, res) => {
   res.json({
     ok: true,
@@ -61,60 +81,24 @@ router.get('/health', (_req, res) => {
   });
 });
 
-router.get('/state', wrap(() => getState()));
-
-// Chat
-router.post('/chat/ask', wrap((req) => chatAsk(req.body || {})));
-router.post('/chat/yes', wrap(() => chatYes()));
-router.post('/chat/no', wrap(() => chatNo()));
-router.post('/chat/create', wrap((req) => chatCreate(req.body || {})));
-router.post('/chat/reset', wrap(() => chatReset()));
-
-// Employee mailbox (simulated UI)
-router.post('/mail/send', wrap((req) => sendMail(req.body || {})));
-router.post('/mail/reply', wrap((req) => replyMail(req.body || {})));
-
-// Real Outlook / Microsoft Graph integration
+// Read-only signed caller tracking link (sent inside Outlook emails)
 router.get(
-  '/outlook/status',
-  wrap(async (req) => {
-    const webhookUrl = resolveWebhookUrl(req);
-    if (!isGraphConfigured) {
-      return {
-        configured: false,
-        mailbox: null,
-        webhookUrl,
-        subscriptions: [],
-      };
-    }
-    let subscriptions = [];
-    let error = null;
-    try {
-      subscriptions = await listSubscriptions();
-    } catch (err) {
-      error = err?.message || 'Could not load subscriptions.';
-    }
-    return {
-      configured: true,
-      mailbox: env.helpDeskMailbox,
-      webhookUrl,
-      subscriptions,
-      error,
-    };
-  })
+  '/public/track/:id',
+  wrap((req) => getPublicTicketView(req.params.id, req.query?.t))
 );
 
-// Real-time Microsoft Graph change-notification webhook
+// Login & Logout
+router.post('/auth/login', wrap((req) => authenticate(req.body?.email, req.body?.password)));
+router.post('/auth/logout', (_req, res) => res.json({ ok: true }));
+
+// Real-time Microsoft Graph change-notification webhook (protected by clientState)
 router.post('/outlook/webhook', async (req, res) => {
-  // 1. Validation handshake when creating a Graph subscription
   const validationToken = req.query?.validationToken;
   if (validationToken) {
     res.setHeader('Content-Type', 'text/plain');
     return res.status(200).send(String(validationToken));
   }
 
-  // 2. Process incoming notifications synchronously before responding
-  //    (Vercel freezes serverless containers once the response finishes)
   try {
     const items = Array.isArray(req.body?.value) ? req.body.value : [];
     for (const n of items) {
@@ -133,24 +117,6 @@ router.post('/outlook/webhook', async (req, res) => {
 
   return res.status(202).json({ ok: true });
 });
-
-router.post(
-  '/outlook/subscribe',
-  wrap(async (req) => {
-    const webhookUrl = req.body?.webhookUrl || resolveWebhookUrl(req);
-    const result = await createOrRenewSubscription(webhookUrl);
-    return {
-      ...result,
-      webhookUrl,
-      toast:
-        result.action === 'renewed'
-          ? 'Real-time Outlook webhook renewed.'
-          : 'Real-time Outlook webhook enabled! New emails will arrive automatically.',
-    };
-  })
-);
-
-router.post('/outlook/sync', wrap(() => syncInboxNow(20)));
 
 // Daily Vercel Cron: renew Graph webhook subscription + catch-up unread sync
 router.get(
@@ -173,16 +139,104 @@ router.get(
   })
 );
 
-// Incidents
-router.post('/incidents/bulk', wrap((req) => bulkUpdate(req.body || {})));
-router.patch('/incidents/:id', wrap((req) => updateIncident(req.params.id, req.body || {})));
-router.post('/incidents/:id/state', wrap((req) => setIncidentState(req.params.id, req.body?.state)));
-router.post('/incidents/:id/post', wrap((req) => postIncidentMessage(req.params.id, req.body || {})));
+// =============================================================================
+// AUTHENTICATED ENDPOINTS (Login required)
+// =============================================================================
+router.use(requireAuth);
 
-// Settings
-router.patch('/settings', wrap((req) => updateSettings(req.body || {})));
+router.get('/auth/me', (req, res) => {
+  res.json({ user: req.user });
+});
+
+router.get('/state', wrap(() => getState()));
+
+// Chat
+router.post('/chat/ask', wrap((req) => chatAsk(req.body || {})));
+router.post('/chat/yes', wrap(() => chatYes()));
+router.post('/chat/no', wrap(() => chatNo()));
+router.post('/chat/create', wrap((req) => chatCreate(req.body || {})));
+router.post('/chat/reset', wrap(() => chatReset()));
+
+// Employee mailbox (kept for backwards compatibility)
+router.post('/mail/send', requireRole('Admin'), wrap((req) => sendMail(req.body || {})));
+router.post('/mail/reply', requireRole('Admin'), wrap((req) => replyMail(req.body || {})));
+
+// Incidents (Admin & Technician can modify; Viewer is read-only)
+router.post(
+  '/incidents/bulk',
+  requireRole('Admin', 'Technician'),
+  wrap((req) => bulkUpdate(req.body || {}))
+);
+router.patch(
+  '/incidents/:id',
+  requireRole('Admin', 'Technician'),
+  wrap((req) => updateIncident(req.params.id, { ...(req.body || {}), actor: actorFromReq(req) }))
+);
+router.post(
+  '/incidents/:id/state',
+  requireRole('Admin', 'Technician'),
+  wrap((req) =>
+    setIncidentState(req.params.id, req.body?.state, {
+      actor: actorFromReq(req),
+      resolutionNotes: req.body?.resolutionNotes,
+    })
+  )
+);
+router.post(
+  '/incidents/:id/post',
+  requireRole('Admin', 'Technician'),
+  wrap((req) =>
+    postIncidentMessage(req.params.id, {
+      ...(req.body || {}),
+      actor: actorFromReq(req),
+    })
+  )
+);
+
+// Real Outlook / Microsoft Graph controls (Admin only)
+router.get(
+  '/outlook/status',
+  requireRole('Admin'),
+  wrap(async (req) => {
+    const webhookUrl = resolveWebhookUrl(req);
+    if (!isGraphConfigured) {
+      return { configured: false, mailbox: null, webhookUrl, subscriptions: [] };
+    }
+    let subscriptions = [];
+    let error = null;
+    try {
+      subscriptions = await listSubscriptions();
+    } catch (err) {
+      error = err?.message || 'Could not load subscriptions.';
+    }
+    return { configured: true, mailbox: env.helpDeskMailbox, webhookUrl, subscriptions, error };
+  })
+);
+
+router.post(
+  '/outlook/subscribe',
+  requireRole('Admin'),
+  wrap(async (req) => {
+    const webhookUrl = req.body?.webhookUrl || resolveWebhookUrl(req);
+    const result = await createOrRenewSubscription(webhookUrl);
+    return {
+      ...result,
+      webhookUrl,
+      toast:
+        result.action === 'renewed'
+          ? 'Real-time Outlook webhook renewed.'
+          : 'Real-time Outlook webhook enabled! New emails will arrive automatically.',
+    };
+  })
+);
+
+router.post('/outlook/sync', requireRole('Admin'), wrap(() => syncInboxNow(20)));
+
+// Settings (Admin only)
+router.patch('/settings', requireRole('Admin'), wrap((req) => updateSettings(req.body || {})));
 router.post(
   '/settings/test',
+  requireRole('Admin'),
   wrap(async () => {
     if (!isGraphConfigured) {
       return {
@@ -201,8 +255,53 @@ router.post(
   })
 );
 
-// Prototype clock & reset
-router.post('/clock/advance', wrap((req) => advanceClock(req.body?.hours)));
-router.post('/reset', wrap(() => resetAll()));
+// Users & Roles management (Admin only)
+router.get('/users', requireRole('Admin'), wrap(async () => ({ users: await listUsers() })));
+
+router.post(
+  '/users',
+  requireRole('Admin'),
+  wrap(async (req) => {
+    const user = await createUser(req.body || {});
+    if (user.role === 'Technician') {
+      await syncTechnicianToConfig(user.name, user.active);
+    }
+    const users = await listUsers();
+    return { user, users, toast: `${user.name} (${user.role}) added.` };
+  })
+);
+
+router.patch(
+  '/users/:id',
+  requireRole('Admin'),
+  wrap(async (req) => {
+    const user = await updateUser(req.params.id, req.body || {}, req.user.id);
+    if (user.role === 'Technician') {
+      await syncTechnicianToConfig(user.name, user.active);
+    } else {
+      await syncTechnicianToConfig(user.name, false);
+    }
+    const users = await listUsers();
+    return { user, users, toast: `Updated ${user.name}.` };
+  })
+);
+
+router.delete(
+  '/users/:id',
+  requireRole('Admin'),
+  wrap(async (req) => {
+    const before = (await listUsers()).find((u) => String(u.id) === String(req.params.id));
+    await deleteUser(req.params.id, req.user.id);
+    if (before && before.role === 'Technician') {
+      await syncTechnicianToConfig(before.name, false);
+    }
+    const users = await listUsers();
+    return { ok: true, users, toast: 'User removed.' };
+  })
+);
+
+// Prototype clock & reset (Admin only)
+router.post('/clock/advance', requireRole('Admin'), wrap((req) => advanceClock(req.body?.hours)));
+router.post('/reset', requireRole('Admin'), wrap(() => resetAll()));
 
 export default router;

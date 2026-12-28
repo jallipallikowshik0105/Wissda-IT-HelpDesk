@@ -149,9 +149,16 @@ function escapeHtml(s = '') {
   })[c]);
 }
 
-export function buildOutboundEmailHtml({ callerName, incId, event, fixHead }) {
+export function buildOutboundEmailHtml({ callerName, incId, event, fixHead, trackingUrl }) {
   const greetingName = escapeHtml((callerName || 'there').trim());
   const safeId = escapeHtml(incId);
+  const isAdmin = event.who === 'Admin';
+  const signOff =
+    event.kind === 'tech' || (event.kind === 'closed' && event.who)
+      ? isAdmin
+        ? 'Admin · Wissda IT Help Desk'
+        : `${escapeHtml(event.who)} · Wissda IT Help Desk`
+      : 'Wissda IT Help Desk';
 
   let bodyHtml = '';
   if (event.kind === 'fix') {
@@ -169,18 +176,40 @@ export function buildOutboundEmailHtml({ callerName, incId, event, fixHead }) {
       <p style="margin:0 0 14px;">${escapeHtml(event.b || '')} Your number is <strong>${safeId}</strong>. A technician will look at this and reply to you here.</p>
     `;
   } else if (event.kind === 'closed') {
+    const resolutionHtml = event.note
+      ? `
+        <div style="background:#D7F5E8;color:#084D39;border-radius:10px;padding:12px 16px;margin:0 0 16px;line-height:1.55;">
+          <p style="margin:0;white-space:pre-line;"><strong>Resolution notes:</strong> ${escapeHtml(event.note)}</p>
+        </div>
+      `
+      : '';
     bodyHtml = `
-      <p style="margin:0 0 14px;">${escapeHtml(event.b || `We closed ${incId}.`)} Reply to this email if the problem comes back and we'll reopen it.</p>
+      <p style="margin:0 0 14px;">${escapeHtml(event.b || `We closed ${incId}.`)}</p>
+      ${resolutionHtml}
+      <p style="margin:0 0 14px;">Reply to this email if the problem comes back and we'll reopen it.</p>
     `;
   } else {
     bodyHtml = `<p style="margin:0 0 14px;white-space:pre-line;line-height:1.55;">${escapeHtml(event.b || '')}</p>`;
   }
 
+  const trackBtnHtml = trackingUrl
+    ? `
+      <p style="margin:18px 0 6px;">
+        <a href="${escapeHtml(trackingUrl)}" target="_blank" rel="noopener noreferrer"
+           style="display:inline-block;background:#0A6C74;color:#FFFFFF;text-decoration:none;font-weight:600;padding:11px 20px;border-radius:10px;">
+          View live ticket status &rarr;
+        </a>
+      </p>
+      <p style="margin:0 0 14px;font-size:13px;color:#45646A;">Use this private link anytime to see updates on ${safeId} (view only).</p>
+    `
+    : '';
+
   return `
     <div style="font-family:'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.55;color:#0C2B31;max-width:640px;">
       <p style="margin:0 0 14px;">Hi ${greetingName},</p>
       ${bodyHtml}
-      <p style="margin:14px 0 0;color:#45646A;">Wissda IT Help Desk<br/><small>Reference: [${safeId}]</small></p>
+      ${trackBtnHtml}
+      <p style="margin:14px 0 0;color:#45646A;">${signOff}<br/><small>Reference: [${safeId}]</small></p>
     </div>
   `.trim();
 }
