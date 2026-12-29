@@ -53,7 +53,13 @@ export default function App() {
   return <HelpdeskApp />;
 }
 
+function parseIncidentRoute() {
+  const m = window.location.pathname.match(/^\/incidents\/([^/?#]+)/i);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
 function HelpdeskApp() {
+  const initialIncidentId = useRef(parseIncidentRoute());
   const [authChecking, setAuthChecking] = useState(true);
   const [currentUser, setCurrentUser] = useState(null);
   const [data, setData] = useState(null);
@@ -62,8 +68,8 @@ function HelpdeskApp() {
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const [view, setView] = useState('home');
-  const [selectedId, setSelectedId] = useState(null);
+  const [view, setView] = useState(initialIncidentId.current ? 'detail' : 'home');
+  const [selectedId, setSelectedId] = useState(initialIncidentId.current);
   const [ui, setUi] = useState(INITIAL_UI);
   const [toastMsg, setToastMsg] = useState('');
   const toastTimer = useRef(null);
@@ -80,6 +86,10 @@ function HelpdeskApp() {
     setCurrentUser(null);
     setData(null);
     setSelectedId(null);
+    initialIncidentId.current = null;
+    if (window.location.pathname !== '/') {
+      window.history.replaceState({}, '', '/');
+    }
     setView('home');
   }, []);
 
@@ -211,13 +221,18 @@ function HelpdeskApp() {
       return;
     }
     setView(nextView);
+    if (nextView !== 'detail' && window.location.pathname !== '/') {
+      window.history.replaceState({}, '', '/');
+    }
     window.scrollTo(0, 0);
   };
 
   const openIncident = (id) => {
     setSelectedId(id);
     patchUi({ draft: '' });
-    navigate('detail');
+    setView('detail');
+    window.history.replaceState({}, '', `/incidents/${encodeURIComponent(id)}`);
+    window.scrollTo(0, 0);
   };
 
   const openTab = (tab, keepSearch = false) => {
@@ -252,7 +267,12 @@ function HelpdeskApp() {
       <LoginView
         onLoggedIn={(user) => {
           setCurrentUser(user);
-          setView('home');
+          if (initialIncidentId.current) {
+            setSelectedId(initialIncidentId.current);
+            setView('detail');
+          } else {
+            setView('home');
+          }
         }}
       />
     );

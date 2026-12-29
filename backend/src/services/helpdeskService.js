@@ -54,13 +54,16 @@ async function notifyTechnicianAssigned(
     if (!target?.email) return;
 
     const subject = `${autoAssigned ? '[Auto-Assigned]' : '[Assigned]'} ${x.id}: ${x.subj}`;
+    const ticketUrl = env.publicBaseUrl
+      ? `${env.publicBaseUrl}/incidents/${encodeURIComponent(x.id)}`
+      : '';
     const html = buildAssignmentEmailHtml({
       techName: target.name,
       incident: x,
       autoAssigned,
       assignedBy,
       excerpt: String(excerpt || '').slice(0, 600),
-      appUrl: env.publicBaseUrl || '',
+      appUrl: ticketUrl,
     });
     await sendGraphEmail({ to: target.email, subject, html });
     await addLog(state, 'out', {
