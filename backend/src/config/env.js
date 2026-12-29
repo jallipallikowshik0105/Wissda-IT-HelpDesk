@@ -53,6 +53,7 @@ export const env = {
   adminEmail: (process.env.ADMIN_EMAIL || 'admin@wissda.com').trim().toLowerCase(),
   adminName: (process.env.ADMIN_NAME || 'System Admin').trim(),
   adminPassword: (process.env.ADMIN_PASSWORD || 'Admin@2026').trim(),
+  demoAutoAssignTech: (process.env.DEMO_AUTO_ASSIGN_TECH || 'bhardwaj').trim().toLowerCase(),
 };
 
 export const isSupabaseConfigured = Boolean(

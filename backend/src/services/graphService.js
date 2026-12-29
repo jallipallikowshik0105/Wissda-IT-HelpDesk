@@ -214,6 +214,75 @@ export function buildOutboundEmailHtml({ callerName, incId, event, fixHead, trac
   `.trim();
 }
 
+export function buildWelcomeUserEmailHtml({ name, email, role, password, appUrl }) {
+  const loginBtn = appUrl
+    ? `
+      <p style="margin:18px 0 6px;">
+        <a href="${escapeHtml(appUrl)}" target="_blank" rel="noopener noreferrer"
+           style="display:inline-block;background:#FF8200;color:#0B0D10;text-decoration:none;font-weight:700;padding:11px 22px;border-radius:999px;">
+          Sign in to Wissda IT Help Desk &rarr;
+        </a>
+      </p>
+    `
+    : '';
+
+  return `
+    <div style="font-family:'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.55;color:#111318;max-width:640px;">
+      <div style="background:#0B0D10;color:#FFFFFF;padding:16px 22px;border-radius:12px 12px 0 0;">
+        <strong style="font-size:18px;">Welcome to Wissda IT Help Desk</strong>
+      </div>
+      <div style="border:1px solid #E5E4DF;border-top:0;padding:20px 22px;border-radius:0 0 12px 12px;background:#FFFFFF;">
+        <p style="margin:0 0 14px;">Hi ${escapeHtml(name || 'there')},</p>
+        <p style="margin:0 0 14px;">Your account has been created on the <strong>Wissda IT Help Desk</strong> portal with the role <strong>${escapeHtml(role)}</strong>.</p>
+        <div style="background:#FAF9F6;border:1px solid #E5E4DF;border-radius:10px;padding:14px 16px;margin:0 0 16px;">
+          <p style="margin:0 0 6px;"><strong>Email:</strong> ${escapeHtml(email)}</p>
+          <p style="margin:0 0 6px;"><strong>Role:</strong> ${escapeHtml(role)}</p>
+          <p style="margin:0;"><strong>Temporary password:</strong> <code style="background:#EEF2F8;padding:2px 6px;border-radius:4px;">${escapeHtml(password)}</code></p>
+        </div>
+        ${loginBtn}
+        <p style="margin:14px 0 0;font-size:13px;color:#5B616E;">Please ask an Admin to reset your password or keep it secure after your first login.</p>
+      </div>
+    </div>
+  `.trim();
+}
+
+export function buildAssignmentEmailHtml({ techName, incident, autoAssigned, assignedBy, excerpt, appUrl }) {
+  const openBtn = appUrl
+    ? `
+      <p style="margin:18px 0 6px;">
+        <a href="${escapeHtml(appUrl)}" target="_blank" rel="noopener noreferrer"
+           style="display:inline-block;background:#FF8200;color:#0B0D10;text-decoration:none;font-weight:700;padding:11px 22px;border-radius:999px;">
+          Open ticket in Help Desk &rarr;
+        </a>
+      </p>
+    `
+    : '';
+  const howText = autoAssigned
+    ? 'automatically assigned to you'
+    : `assigned to you by <strong>${escapeHtml(assignedBy || 'Admin')}</strong>`;
+
+  return `
+    <div style="font-family:'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.55;color:#111318;max-width:640px;">
+      <div style="background:#0A1633;color:#FFFFFF;padding:16px 22px;border-radius:12px 12px 0 0;">
+        <strong style="font-size:17px;">Incident Assigned: ${escapeHtml(incident.id)}</strong>
+      </div>
+      <div style="border:1px solid #E5E4DF;border-top:0;padding:20px 22px;border-radius:0 0 12px 12px;background:#FFFFFF;">
+        <p style="margin:0 0 14px;">Hi ${escapeHtml(techName)},</p>
+        <p style="margin:0 0 14px;">Ticket <strong>${escapeHtml(incident.id)}</strong> has been ${howText}.</p>
+        <div style="background:#FAF9F6;border:1px solid #E5E4DF;border-radius:10px;padding:14px 16px;margin:0 0 16px;">
+          <p style="margin:0 0 6px;"><strong>Subject:</strong> ${escapeHtml(incident.subj)}</p>
+          <p style="margin:0 0 6px;"><strong>Caller:</strong> ${escapeHtml(incident.caller)}${incident.callerEmail ? ` (${escapeHtml(incident.callerEmail)})` : ''}</p>
+          <p style="margin:0 0 6px;"><strong>Priority:</strong> ${escapeHtml(incident.pri)} &nbsp;|&nbsp; <strong>State:</strong> ${escapeHtml(incident.state)}</p>
+          <p style="margin:0;"><strong>Category:</strong> ${escapeHtml(incident.cat || 'Not set')}${incident.sub ? ` &gt; ${escapeHtml(incident.sub)}` : ''}</p>
+        </div>
+        ${excerpt ? `<div style="background:#FFF3E6;color:#7A3E00;border-radius:10px;padding:12px 14px;margin:0 0 16px;white-space:pre-line;"><strong>Latest message:</strong>\n${escapeHtml(excerpt)}</div>` : ''}
+        ${openBtn}
+        <p style="margin:14px 0 0;font-size:13px;color:#5B616E;">Wissda IT Help Desk · Reference: [${escapeHtml(incident.id)}]</p>
+      </div>
+    </div>
+  `.trim();
+}
+
 export async function sendGraphEmail({ to, subject, html, replyToMessageId }) {
   ensureConfigured();
   const mailbox = encodeURIComponent(env.helpDeskMailbox);

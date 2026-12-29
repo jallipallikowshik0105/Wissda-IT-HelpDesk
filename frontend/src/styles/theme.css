@@ -65,6 +65,9 @@ button {
 }
 
 header {
+  position: sticky;
+  top: 0;
+  z-index: 25;
   background: var(--header);
   color: #FFFFFF;
   border-bottom: 1px solid #1E232B;
@@ -73,6 +76,7 @@ header {
   flex-wrap: wrap;
   gap: 8px 28px;
   align-items: center;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
 }
 
 .brand-btn {
@@ -94,7 +98,7 @@ header {
 /* Blend white-background Wissda wordmark seamlessly onto dark #0B0D10 header
    while turning black/navy text crisp white and keeping the orange arrow vibrant */
 .brand-logo {
-  height: 30px;
+  height: 40px;
   width: auto;
   display: block;
   object-fit: contain;
@@ -430,13 +434,18 @@ tbody tr {
   color: var(--ink);
   border-radius: 18px;
   overflow: hidden;
-  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.35);
+  border: 2px solid #FF8200;
+  box-shadow:
+    0 0 0 1px rgba(255, 130, 0, 0.35),
+    0 0 28px rgba(255, 130, 0, 0.28),
+    0 24px 56px rgba(0, 0, 0, 0.45);
 }
 
 .chat .top {
-  background: #0B0D10;
+  background: #0F141D;
   color: #FFFFFF;
-  padding: 10px 20px;
+  border-bottom: 2px solid #FF8200;
+  padding: 11px 20px;
 }
 
 .chat .top .ln {

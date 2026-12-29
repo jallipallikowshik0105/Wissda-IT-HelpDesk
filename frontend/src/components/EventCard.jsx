@@ -103,7 +103,7 @@ export function EventCard({ incident, event, fixHead }) {
             {isAdmin && (event.t === 'out' || event.t === 'note') && (
               <span
                 className="pill"
-                style={{ background: '#0B0D10', color: '#FF8200', fontSize: 12, fontWeight: 700 }}
+                style={{ background: '#FF8200', color: '#0B0D10', fontSize: 12, fontWeight: 700 }}
               >
                 {event.t === 'note' ? 'Admin' : 'Admin replied'}
               </span>

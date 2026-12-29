@@ -30,8 +30,10 @@ import {
 import { store } from '../services/incidentStore.js';
 import { env, isGraphConfigured } from '../config/env.js';
 import {
+  buildWelcomeUserEmailHtml,
   createOrRenewSubscription,
   listSubscriptions,
+  sendGraphEmail,
   testGraphConnection,
 } from '../services/graphService.js';
 import { processGraphMessage, syncInboxNow } from '../services/emailSyncService.js';
@@ -272,16 +274,60 @@ router.post(
 // Users & Roles management (Admin only)
 router.get('/users', requireRole('Admin'), wrap(async () => ({ users: await listUsers() })));
 
+function resolveAppBaseUrl(req) {
+  if (env.publicBaseUrl) return env.publicBaseUrl;
+  const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'https')
+    .toString()
+    .split(',')[0]
+    .trim();
+  const host = (req.headers['x-forwarded-host'] || req.headers.host || '')
+    .toString()
+    .split(',')[0]
+    .trim();
+  return host ? `${proto}://${host}` : '';
+}
+
 router.post(
   '/users',
   requireRole('Admin'),
   wrap(async (req) => {
+    const tempPassword = String(req.body?.password || '');
     const user = await createUser(req.body || {});
     if (user.role === 'Technician') {
       await syncTechnicianToConfig(user.name, user.active);
     }
+
+    let emailSent = false;
+    if (isGraphConfigured) {
+      try {
+        const appUrl = resolveAppBaseUrl(req);
+        const html = buildWelcomeUserEmailHtml({
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          password: tempPassword,
+          appUrl,
+        });
+        await sendGraphEmail({
+          to: user.email,
+          subject: 'Welcome to Wissda IT Help Desk — Your Account Details',
+          html,
+        });
+        emailSent = true;
+      } catch (err) {
+        console.error('[Graph Welcome Email Error]', user.email, err?.message || err);
+      }
+    }
+
     const users = await listUsers();
-    return { user, users, toast: `${user.name} (${user.role}) added.` };
+    return {
+      user,
+      users,
+      emailSent,
+      toast: emailSent
+        ? `${user.name} (${user.role}) added and welcome email sent.`
+        : `${user.name} (${user.role}) added.${isGraphConfigured ? ' (Welcome email failed to send — check Graph logs.)' : ''}`,
+    };
   })
 );
 

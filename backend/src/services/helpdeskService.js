@@ -1,8 +1,13 @@
 import { H, D, ME, USER, TAX, TOP, newChat } from '../constants/taxonomy.js';
 import { callGemini, jsonPayload, triageLocal } from './triageService.js';
 import { store } from './incidentStore.js';
-import { isGraphConfigured } from '../config/env.js';
-import { buildOutboundEmailHtml, sendGraphEmail } from './graphService.js';
+import { env, isGraphConfigured } from '../config/env.js';
+import {
+  buildAssignmentEmailHtml,
+  buildOutboundEmailHtml,
+  sendGraphEmail,
+} from './graphService.js';
+import { listUsers } from './authService.js';
 import { buildTrackingUrl, verifyTrackingToken } from './trackingToken.js';
 
 const isOpen = (x) => x.state !== 'Closed' && x.state !== 'Resolved';
@@ -26,7 +31,47 @@ function resolveAuthorizedActor(x, requestedActor) {
 function pickTech(cfg) {
   const active = Object.keys(cfg.techs).filter((t) => cfg.techs[t]);
   if (!active.length) return null;
+  // Demo mode: always auto-assign to configured demo tech (default: "bhardwaj") if active
+  if (env.demoAutoAssignTech) {
+    const preferred = active.find((t) => t.toLowerCase().includes(env.demoAutoAssignTech));
+    if (preferred) return preferred;
+  }
   return active[Math.floor(Math.random() * active.length)];
+}
+
+async function notifyTechnicianAssigned(
+  state,
+  x,
+  techName,
+  { autoAssigned = false, assignedBy = 'Admin', excerpt = '' } = {}
+) {
+  if (!techName || !isGraphConfigured) return;
+  try {
+    const users = await listUsers();
+    const target = users.find(
+      (u) => u.active && String(u.name || '').trim().toLowerCase() === techName.trim().toLowerCase()
+    );
+    if (!target?.email) return;
+
+    const subject = `${autoAssigned ? '[Auto-Assigned]' : '[Assigned]'} ${x.id}: ${x.subj}`;
+    const html = buildAssignmentEmailHtml({
+      techName: target.name,
+      incident: x,
+      autoAssigned,
+      assignedBy,
+      excerpt: String(excerpt || '').slice(0, 600),
+      appUrl: env.publicBaseUrl || '',
+    });
+    await sendGraphEmail({ to: target.email, subject, html });
+    await addLog(state, 'out', {
+      s: autoAssigned ? 'Auto-assigned notification' : 'Assigned notification',
+      w: target.email,
+      r: 'Sent (Outlook)',
+      id: x.id,
+    });
+  } catch (err) {
+    console.error('[Graph Assign Notify Error]', x.id, techName, err?.message || err);
+  }
 }
 
 function resume(x, state) {
@@ -228,6 +273,10 @@ async function createIncident(
           },
           at
         );
+        await notifyTechnicianAssigned(state, x, t, {
+          autoAssigned: true,
+          excerpt: body,
+        });
       }
     }
   }
@@ -280,6 +329,12 @@ async function applyCallerReply(state, x, b, { graphMessageId = null, senderEmai
     chip =
       (h ? 'Auto-close cancelled. ' : 'Reopened. ') +
       (t ? `Moved to In progress. Assigned to ${t}.` : 'Waiting for someone to assign it.');
+    if (t && nw) {
+      await notifyTechnicianAssigned(state, x, t, {
+        autoAssigned: true,
+        excerpt: b,
+      });
+    }
   }
 
   pushEv(x, newEvents, state, { t: 'in', who: x.caller, b, chip });
@@ -668,12 +723,19 @@ export async function updateIncident(id, patch) {
 
   if ('tech' in patch) {
     const v = patch.tech || '';
-    assign(x, v);
+    const changed = Boolean(assign(x, v));
     if (v && x.state === 'New') x.state = 'In progress';
     pushEv(x, newEvents, state, {
       t: 'sys',
       b: v ? `${who} assigned this to ${v}.` : `${who} removed the assignment.`,
     });
+    if (changed) {
+      await notifyTechnicianAssigned(state, x, v, {
+        autoAssigned: false,
+        assignedBy: who,
+        excerpt: x.subj,
+      });
+    }
   }
   if ('pri' in patch && patch.pri !== x.pri) {
     const v = patch.pri;
