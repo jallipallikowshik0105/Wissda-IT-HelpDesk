@@ -131,7 +131,7 @@ export function HomeView({
             </div>
             <p>
               Prefer email? Send a message to{' '}
-              <b style={{ color: '#A5B4FC' }}>
+              <b style={{ color: '#FF9E33' }}>
                 {mailbox || 'the IT help desk mailbox'}
               </b>{' '}
               and we&apos;ll reply with an incident number and troubleshooting steps.
@@ -308,19 +308,19 @@ export function HomeView({
           <button
             type="button"
             onClick={() => onOpenTab('All', false)}
-            style={{ background: 'var(--deep)', color: '#fff' }}
+            style={{ background: '#0A1633', color: '#FFFFFF' }}
           >
             <b>Total incidents</b>
             <div className="big">{filtered.length}</div>
             {filtered.filter((x) => x.ch === 'Email').length} email,{' '}
             {filtered.filter((x) => x.ch === 'Chat').length} chat
           </button>
-          <div style={{ background: '#E0E7FF', color: '#1E1B4B' }}>
+          <div style={{ background: '#FFF3E6', color: '#7A3E00', border: '1px solid #F7DEC2' }}>
             <b>Solved by AI</b>
             <div className="big">{Math.round((aiSolved.length / totalDenom) * 100)}%</div>
             {aiSolved.length} with no technician
           </div>
-          <div style={{ background: '#D1FAE5', color: '#064E3B' }}>
+          <div style={{ background: '#E7F5EE', color: '#0E4C34', border: '1px solid #C9E8D8' }}>
             <b>Within SLA</b>
             <div className="big">
               {Math.round(((filtered.length - missedCount) / totalDenom) * 100)}%
@@ -330,7 +330,7 @@ export function HomeView({
           <button
             type="button"
             onClick={() => onOpenTab('On hold', false)}
-            style={{ background: '#FEF3C7', color: '#78350F' }}
+            style={{ background: '#F5F5F0', color: '#111318', border: '1px solid var(--line)' }}
           >
             <b>On hold, {state.cfg.days}-day timer</b>
             <div className="big">{countState('On hold')}</div>
@@ -339,13 +339,13 @@ export function HomeView({
           <button
             type="button"
             onClick={() => onOpenTab('In progress', false)}
-            style={{ background: '#DBEAFE', color: '#1E3A8A' }}
+            style={{ background: '#EEF2F8', color: '#0A1633', border: '1px solid #D5DEEB' }}
           >
             <b>In progress</b>
             <div className="big">{countState('In progress')}</div>
             Reopened or escalated
           </button>
-          <div style={{ background: '#fff', border: '1px solid var(--line)' }}>
+          <div style={{ background: '#FFFFFF', border: '1px solid var(--line)' }}>
             <b>First response</b>
             <div className="big">
               {Math.floor(avgResp / 60)}m {avgResp % 60}s

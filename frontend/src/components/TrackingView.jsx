@@ -43,7 +43,7 @@ export function TrackingView({ ticketId, token }) {
         <div className="brand-btn" style={{ cursor: 'default' }}>
           <img src="/wissda-logo.png" alt="Wissda" className="brand-logo" />
         </div>
-        <div style={{ flex: 1, color: '#475569', fontWeight: 600 }}>
+        <div style={{ flex: 1, color: '#C7CCD4', fontWeight: 600 }}>
           Ticket Status Tracker <span className="storage-badge">View only</span>
         </div>
         {ticket && (
@@ -77,7 +77,7 @@ export function TrackingView({ ticketId, token }) {
           </div>
         ) : (
           <>
-            <section style={{ background: 'var(--deep)', color: '#fff' }}>
+            <section style={{ background: 'radial-gradient(circle at 50% 60%, #102657 0%, #0A1633 45%, #05080F 100%)', color: '#fff' }}>
               <div className="wrap" style={{ paddingBlock: '22px 28px', gap: 18 }}>
                 <div className="row sb">
                   <div>

@@ -16,8 +16,8 @@ export function TagPill({ text, ok = true, bg }) {
       className="pill"
       style={{
         borderRadius: 6,
-        background: bg || (ok ? '#E0E7FF' : '#FFE3DB'),
-        color: ok ? '#312E81' : '#8F2410',
+        background: bg || (ok ? '#E7F5EE' : '#FFE3DB'),
+        color: ok ? '#0E4C34' : '#8F2410',
       }}
     >
       {text}

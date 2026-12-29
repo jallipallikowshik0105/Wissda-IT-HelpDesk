@@ -1,12 +1,13 @@
 :root {
   color-scheme: light;
-  --deep: #17153B;
-  --ink: #0F172A;
-  --mute: #475569;
-  --pri: #4338CA;
-  --sun: #A5B4FC;
-  --bg: #ECEFF6;
-  --line: #D1D7E6;
+  --deep: #0A1633;
+  --header: #0B0D10;
+  --ink: #111318;
+  --mute: #5B616E;
+  --pri: #0A1633;
+  --sun: #FF8200;
+  --bg: #FAF9F6;
+  --line: #E5E4DF;
   --red: #C93A22;
 }
 
@@ -64,10 +65,10 @@ button {
 }
 
 header {
-  background: #FFFFFF;
-  color: var(--ink);
-  border-bottom: 1px solid #CBD5E1;
-  padding: 10px clamp(16px, 3vw, 40px);
+  background: var(--header);
+  color: #FFFFFF;
+  border-bottom: 1px solid #1E232B;
+  padding: 12px clamp(16px, 3vw, 40px);
   display: flex;
   flex-wrap: wrap;
   gap: 8px 28px;
@@ -78,7 +79,7 @@ header {
   border: 0;
   background: transparent;
   border-radius: 8px;
-  padding: 4px 6px;
+  padding: 4px 2px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -90,11 +91,15 @@ header {
   opacity: 0.85;
 }
 
+/* Blend white-background Wissda wordmark seamlessly onto dark #0B0D10 header
+   while turning black/navy text crisp white and keeping the orange arrow vibrant */
 .brand-logo {
   height: 30px;
   width: auto;
   display: block;
   object-fit: contain;
+  filter: invert(1) hue-rotate(180deg) brightness(1.12) contrast(1.08);
+  mix-blend-mode: screen;
 }
 
 nav {
@@ -107,22 +112,22 @@ nav {
 nav button {
   border: 0;
   background: none;
-  color: #475569;
+  color: #C7CCD4;
   font-weight: 500;
-  border-radius: 8px;
+  border-radius: 999px;
   min-height: 40px;
-  padding: 7px 14px;
+  padding: 7px 16px;
 }
 
 nav button:hover {
-  background: #EEF2FF;
-  color: var(--ink);
+  background: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
 }
 
 nav button[aria-current='page'] {
-  background: var(--pri);
-  color: #FFFFFF;
-  font-weight: 600;
+  background: var(--sun);
+  color: #0B0D10;
+  font-weight: 700;
 }
 
 .b {
@@ -158,29 +163,33 @@ nav button[aria-current='page'] {
 }
 
 .b.y {
-  background: var(--pri);
-  border-color: var(--pri);
-  color: #FFFFFF;
+  background: var(--sun);
+  border-color: var(--sun);
+  color: #0B0D10;
 }
 
 .b.d {
   background: none;
-  border-color: rgba(255, 255, 255, 0.4);
-  color: #fff;
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #FFFFFF;
+}
+
+.b.d:hover {
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .b.hdr {
-  background: #fff;
-  border-color: #CBD5E1;
-  color: var(--ink);
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #FFFFFF;
   min-height: 36px;
   padding: 4px 12px;
   font-size: 14px;
 }
 
 .b.hdr:hover {
-  background: #EEF2FF;
-  border-color: #A5B4FC;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.45);
 }
 
 .b:disabled {
@@ -345,7 +354,7 @@ tbody tr {
 
 .filter-row th {
   padding: 6px 6px 10px;
-  background: #F4F6FB;
+  background: #F4F3EF;
   border-top: 1px solid var(--line);
 }
 
@@ -356,7 +365,7 @@ tbody tr {
   font-size: 13px;
   font-weight: 400;
   border-radius: 8px;
-  border-color: #C4CDE0;
+  border-color: #D1D0CA;
 }
 
 .sw {
@@ -376,8 +385,8 @@ tbody tr {
 }
 
 .hero {
-  background: var(--deep);
-  color: #fff;
+  background: radial-gradient(circle at 50% 60%, #102657 0%, #0A1633 45%, #05080F 100%);
+  color: #FFFFFF;
 }
 
 .hero > div {
@@ -397,40 +406,41 @@ tbody tr {
 }
 
 .hero p {
-  color: #C7D2FE;
+  color: #C9D2E3;
   font-size: 18px;
   max-width: 46ch;
 }
 
 .chip {
-  border: 1px solid rgba(165, 180, 252, 0.45);
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  background: rgba(255, 255, 255, 0.05);
+  color: #FFFFFF;
   border-radius: 22px;
   min-height: 44px;
   padding: 8px 17px;
 }
 
 .chip:hover {
-  background: rgba(165, 180, 252, 0.16);
+  background: rgba(255, 130, 0, 0.16);
+  border-color: rgba(255, 130, 0, 0.6);
 }
 
 .chat {
-  background: #fff;
+  background: #FFFFFF;
   color: var(--ink);
   border-radius: 18px;
   overflow: hidden;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.35);
 }
 
 .chat .top {
-  background: #3730A3;
-  color: #fff;
+  background: #0B0D10;
+  color: #FFFFFF;
   padding: 10px 20px;
 }
 
 .chat .top .ln {
-  color: #E0E7FF !important;
+  color: #FFAD54 !important;
 }
 
 .msgs {
@@ -448,8 +458,8 @@ tbody tr {
   padding: 11px 16px;
   max-width: 86%;
   white-space: pre-line;
-  background: #EEF2FF;
-  color: #1E1B4B;
+  background: #F4F3EF;
+  color: var(--ink);
   align-self: flex-start;
   overflow-wrap: anywhere;
 }
@@ -570,18 +580,18 @@ tbody tr {
   flex: 1 1 140px;
   border-radius: 8px;
   padding: 9px 15px;
-  background: #2C295F;
-  color: #E0E7FF;
+  background: rgba(255, 255, 255, 0.08);
+  color: #C9D2E3;
 }
 
 .step .dn {
-  background: #E0E7FF;
-  color: #1E1B4B;
+  background: #F5F5F0;
+  color: #0B0D10;
 }
 
 .step .nw {
-  background: var(--pri);
-  color: #FFFFFF;
+  background: var(--sun);
+  color: #0B0D10;
   font-weight: 700;
 }
 
@@ -699,12 +709,13 @@ tbody tr {
 }
 
 #toast > div {
-  background: var(--deep);
+  background: #0B0D10;
   color: #FFFFFF;
+  border-left: 4px solid var(--sun);
   border-radius: 12px;
   padding: 14px 18px;
   font-weight: 600;
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.28);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
 }
 
 .storage-badge {
@@ -713,8 +724,8 @@ tbody tr {
   font-weight: 600;
   padding: 2px 9px;
   border-radius: 999px;
-  background: #E0E7FF;
-  color: #3730A3;
+  background: rgba(255, 255, 255, 0.14);
+  color: #F5F5F0;
   margin-left: 10px;
 }
 

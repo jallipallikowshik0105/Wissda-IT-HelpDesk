@@ -114,7 +114,7 @@ export function DetailView({
 
   return (
     <>
-      <section style={{ background: 'var(--deep)', color: '#fff' }}>
+      <section style={{ background: 'radial-gradient(circle at 50% 60%, #102657 0%, #0A1633 45%, #05080F 100%)', color: '#fff' }}>
         <div className="wrap" style={{ paddingBlock: '18px 26px', gap: 18 }}>
           <div className="row sb">
             <div>
@@ -239,7 +239,7 @@ export function DetailView({
                 border: '2px solid var(--ink)',
                 borderRadius: 14,
                 padding: '16px 20px',
-                background: isReply ? '#fff' : '#EEF2FF',
+                background: isReply ? '#fff' : '#F4F3EF',
               }}
             >
               <div className="row sb">

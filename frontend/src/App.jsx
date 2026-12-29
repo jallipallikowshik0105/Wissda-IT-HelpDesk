@@ -238,7 +238,7 @@ function HelpdeskApp() {
           background: 'var(--deep)',
           display: 'grid',
           placeItems: 'center',
-          color: '#C7D2FE',
+          color: '#C9D2E3',
           fontWeight: 600,
         }}
       >

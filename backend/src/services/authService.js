@@ -119,14 +119,35 @@ function formatMissingTableError(error) {
   return error;
 }
 
+const DEMO_USERS = [
+  { name: 'Demo Admin', email: 'demo.admin@wissda.com', role: 'Admin', password: 'DemoAdmin@2026' },
+  { name: 'Sofia Reyes', email: 'sofia.reyes@wissda.com', role: 'Technician', password: 'DemoTech@2026' },
+  { name: 'Demo Viewer', email: 'demo.viewer@wissda.com', role: 'Viewer', password: 'DemoView@2026' },
+];
+
 export async function ensureBootstrapAdmin() {
   if (!isSupabaseConfigured) {
-    ensureMemUsers();
+    const list = ensureMemUsers();
+    for (const d of DEMO_USERS) {
+      if (!list.some((u) => u.email.toLowerCase() === d.email)) {
+        list.push({
+          id: memNextId++,
+          name: d.name,
+          email: d.email,
+          role: d.role,
+          password_hash: hashPassword(d.password),
+          active: true,
+          created_at: new Date().toISOString(),
+        });
+      }
+    }
     return;
   }
-  const { data, error } = await supabase.from('app_users').select('id').limit(1);
+  const { data, error } = await supabase.from('app_users').select('email');
   if (error) throw formatMissingTableError(error);
-  if (!data || data.length === 0) {
+  const existing = new Set((data || []).map((r) => String(r.email || '').toLowerCase()));
+
+  if (!existing.has(env.adminEmail)) {
     const ins = await supabase.from('app_users').insert({
       name: env.adminName,
       email: env.adminEmail,
@@ -136,6 +157,22 @@ export async function ensureBootstrapAdmin() {
     });
     if (ins.error && ins.error.code !== '23505') {
       throw formatMissingTableError(ins.error);
+    }
+  }
+
+  // Seed demo accounts (Admin, Technician, Viewer) if not already present — never overwrites passwords
+  for (const d of DEMO_USERS) {
+    if (!existing.has(d.email)) {
+      const ins = await supabase.from('app_users').insert({
+        name: d.name,
+        email: d.email,
+        role: d.role,
+        password_hash: hashPassword(d.password),
+        active: true,
+      });
+      if (ins.error && ins.error.code !== '23505') {
+        throw formatMissingTableError(ins.error);
+      }
     }
   }
 }

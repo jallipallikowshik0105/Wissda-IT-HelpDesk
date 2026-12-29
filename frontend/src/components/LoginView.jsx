@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import { api, setAuthToken } from '../lib/api.js';
 
+const DEMO_ACCOUNTS = [
+  { role: 'Admin', email: 'demo.admin@wissda.com', pwd: 'DemoAdmin@2026' },
+  { role: 'Technician', email: 'sofia.reyes@wissda.com', pwd: 'DemoTech@2026' },
+  { role: 'Viewer', email: 'demo.viewer@wissda.com', pwd: 'DemoView@2026' },
+];
+
 export function LoginView({ onLoggedIn }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -24,11 +30,17 @@ export function LoginView({ onLoggedIn }) {
     }
   };
 
+  const fillDemo = (acc) => {
+    setEmail(acc.email);
+    setPassword(acc.pwd);
+    setError('');
+  };
+
   return (
     <div
       style={{
         minHeight: '100vh',
-        background: 'var(--deep)',
+        background: 'radial-gradient(circle at 50% 45%, #102657 0%, #0A1633 48%, #05080F 100%)',
         display: 'grid',
         placeItems: 'center',
         padding: 20,
@@ -37,10 +49,10 @@ export function LoginView({ onLoggedIn }) {
       <div
         className="card st"
         style={{
-          width: 'min(440px, 100%)',
+          width: 'min(450px, 100%)',
           padding: 32,
           gap: 20,
-          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.28)',
+          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.45)',
         }}
       >
         <div className="st" style={{ gap: 12, justifyItems: 'start' }}>
@@ -120,10 +132,36 @@ export function LoginView({ onLoggedIn }) {
             </div>
           )}
 
-          <button type="submit" className="b p" disabled={busy} style={{ width: '100%' }}>
+          <button type="submit" className="b y" disabled={busy} style={{ width: '100%' }}>
             {busy ? 'Signing in...' : 'Sign in'}
           </button>
         </form>
+
+        <div
+          style={{
+            borderTop: '1px solid var(--line)',
+            paddingTop: 14,
+            display: 'grid',
+            gap: 8,
+          }}
+        >
+          <span className="mute" style={{ fontSize: 13, fontWeight: 600 }}>
+            Quick fill demo accounts
+          </span>
+          <div className="row" style={{ gap: 6 }}>
+            {DEMO_ACCOUNTS.map((acc) => (
+              <button
+                key={acc.email}
+                type="button"
+                className="b"
+                style={{ minHeight: 34, padding: '4px 12px', fontSize: 13 }}
+                onClick={() => fillDemo(acc)}
+              >
+                {acc.role}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -72,15 +72,16 @@ export function Header({
         )}
         {currentUser && (
           <div className="row" style={{ gap: 8, marginLeft: 4 }}>
-            <span style={{ color: '#475569', fontSize: 14, whiteSpace: 'nowrap' }}>
-              <b style={{ color: '#0F172A' }}>{currentUser.name}</b>{' '}
+            <span style={{ color: '#C7CCD4', fontSize: 14, whiteSpace: 'nowrap' }}>
+              <b style={{ color: '#FFFFFF' }}>{currentUser.name}</b>{' '}
               <span
                 className="pill"
                 style={{
-                  background: currentUser.role === 'Admin' ? '#4338CA' : '#E0E7FF',
-                  color: currentUser.role === 'Admin' ? '#FFFFFF' : '#312E81',
+                  background: currentUser.role === 'Admin' ? '#FF8200' : 'rgba(255,255,255,0.16)',
+                  color: currentUser.role === 'Admin' ? '#0B0D10' : '#FFFFFF',
                   fontSize: 12,
-                  padding: '2px 8px',
+                  padding: '2px 9px',
+                  fontWeight: 700,
                 }}
               >
                 {currentUser.role}

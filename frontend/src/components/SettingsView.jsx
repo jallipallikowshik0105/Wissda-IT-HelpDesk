@@ -228,7 +228,7 @@ export function SettingsView({
                 onTouchEnd={(e) => onUpdateSettings({ th: Number(e.target.value) })}
                 onKeyUp={(e) => onUpdateSettings({ th: Number(e.target.value) })}
               />
-              <p style={{ color: '#C7D2FE' }}>
+              <p style={{ color: '#C9D2E3' }}>
                 Try 0.95, then send the Outlook question by email. It will go to a person.
               </p>
             </section>
