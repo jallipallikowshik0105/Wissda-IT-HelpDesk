@@ -68,9 +68,9 @@ const DOT_COLORS = {
   in: '#E5486D',
   chat: '#E5486D',
   sys: '#8FA3AD',
-  ai: '#0A6C74',
+  ai: '#4338CA',
   out: '#F2A600',
-  note: '#0A6C74',
+  note: '#4338CA',
 };
 
 export function EventCard({ incident, event, fixHead }) {
@@ -96,14 +96,14 @@ export function EventCard({ incident, event, fixHead }) {
   return (
     <article className="ev">
       <i style={{ background: color }} />
-      <div style={isTeal ? { background: '#D2F2EF' } : undefined}>
+      <div style={isTeal ? { background: '#EEF2FF' } : undefined}>
         <div className="row sb">
           <div className="row" style={{ gap: 8 }}>
             <b>{heading}</b>
             {isAdmin && (event.t === 'out' || event.t === 'note') && (
               <span
                 className="pill"
-                style={{ background: '#0C2B31', color: '#FFC845', fontSize: 12 }}
+                style={{ background: '#17153B', color: '#E0E7FF', fontSize: 12 }}
               >
                 {event.t === 'note' ? 'Admin' : 'Admin replied'}
               </span>

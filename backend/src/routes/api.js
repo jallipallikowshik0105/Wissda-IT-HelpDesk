@@ -148,7 +148,21 @@ router.get('/auth/me', (req, res) => {
   res.json({ user: req.user });
 });
 
-router.get('/state', wrap(() => getState()));
+router.get(
+  '/state',
+  wrap(async (req) => {
+    const state = await getState();
+    // Only Admin can view automation logs / AI payloads
+    if (req.user?.role !== 'Admin') {
+      return {
+        ...state,
+        logs: { in: [], ai: [], out: [], run: [] },
+        ignored: [],
+      };
+    }
+    return state;
+  })
+);
 
 // Chat
 router.post('/chat/ask', wrap((req) => chatAsk(req.body || {})));

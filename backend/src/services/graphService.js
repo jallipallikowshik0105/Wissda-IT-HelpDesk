@@ -196,20 +196,20 @@ export function buildOutboundEmailHtml({ callerName, incId, event, fixHead, trac
     ? `
       <p style="margin:18px 0 6px;">
         <a href="${escapeHtml(trackingUrl)}" target="_blank" rel="noopener noreferrer"
-           style="display:inline-block;background:#0A6C74;color:#FFFFFF;text-decoration:none;font-weight:600;padding:11px 20px;border-radius:10px;">
+           style="display:inline-block;background:#4338CA;color:#FFFFFF;text-decoration:none;font-weight:600;padding:11px 20px;border-radius:10px;">
           View live ticket status &rarr;
         </a>
       </p>
-      <p style="margin:0 0 14px;font-size:13px;color:#45646A;">Use this private link anytime to see updates on ${safeId} (view only).</p>
+      <p style="margin:0 0 14px;font-size:13px;color:#475569;">Use this private link anytime to see updates on ${safeId} (view only).</p>
     `
     : '';
 
   return `
-    <div style="font-family:'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.55;color:#0C2B31;max-width:640px;">
+    <div style="font-family:'Segoe UI',Arial,sans-serif;font-size:15px;line-height:1.55;color:#0F172A;max-width:640px;">
       <p style="margin:0 0 14px;">Hi ${greetingName},</p>
       ${bodyHtml}
       ${trackBtnHtml}
-      <p style="margin:14px 0 0;color:#45646A;">${signOff}<br/><small>Reference: [${safeId}]</small></p>
+      <p style="margin:14px 0 0;color:#475569;">${signOff}<br/><small>Reference: [${safeId}]</small></p>
     </div>
   `.trim();
 }

@@ -12,7 +12,9 @@ export function Header({
   onRefresh,
 }) {
   const isAdmin = currentUser?.role === 'Admin';
-  const navItems = NAV.filter(([key]) => key !== 'settings' || isAdmin);
+  const navItems = NAV.filter(
+    ([key]) => (key !== 'settings' && key !== 'logs') || isAdmin
+  );
 
   return (
     <header>
@@ -50,7 +52,7 @@ export function Header({
                 border: 0,
                 cursor: 'pointer',
                 padding: '6px 11px',
-                background: autoRefresh ? '#12805C' : '#435560',
+                background: autoRefresh ? '#059669' : '#64748B',
                 color: '#fff',
               }}
               title="Click to pause or resume 20-second auto-refresh"
@@ -60,8 +62,7 @@ export function Header({
             </button>
             <button
               type="button"
-              className="b d"
-              style={{ minHeight: 36, padding: '4px 12px', fontSize: 14 }}
+              className="b hdr"
               disabled={busy || refreshing}
               onClick={onRefresh}
             >
@@ -71,15 +72,15 @@ export function Header({
         )}
         {currentUser && (
           <div className="row" style={{ gap: 8, marginLeft: 4 }}>
-            <span style={{ color: '#D3E8E8', fontSize: 14, whiteSpace: 'nowrap' }}>
-              <b style={{ color: '#fff' }}>{currentUser.name}</b>{' '}
+            <span style={{ color: '#475569', fontSize: 14, whiteSpace: 'nowrap' }}>
+              <b style={{ color: '#0F172A' }}>{currentUser.name}</b>{' '}
               <span
                 className="pill"
                 style={{
-                  background: currentUser.role === 'Admin' ? '#FFC845' : '#1D555E',
-                  color: currentUser.role === 'Admin' ? '#0C2B31' : '#9FE3DC',
+                  background: currentUser.role === 'Admin' ? '#4338CA' : '#E0E7FF',
+                  color: currentUser.role === 'Admin' ? '#FFFFFF' : '#312E81',
                   fontSize: 12,
-                  padding: '1px 8px',
+                  padding: '2px 8px',
                 }}
               >
                 {currentUser.role}
@@ -88,8 +89,7 @@ export function Header({
             {onLogout && (
               <button
                 type="button"
-                className="b d"
-                style={{ minHeight: 36, padding: '4px 12px', fontSize: 14 }}
+                className="b hdr"
                 onClick={onLogout}
               >
                 Sign out

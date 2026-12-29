@@ -127,7 +127,7 @@ export function DetailView({
                 Back to incidents
               </button>
               <h1>{x.subj}</h1>
-              <p style={{ color: '#D3E8E8', fontSize: 17 }}>
+              <p style={{ color: '#C7D2FE', fontSize: 17 }}>
                 {x.id}, opened by {x.caller}
                 {x.tech ? ` · Assigned to ${x.tech}` : ' · Unassigned'}
               </p>
@@ -239,7 +239,7 @@ export function DetailView({
                 border: '2px solid var(--ink)',
                 borderRadius: 14,
                 padding: '16px 20px',
-                background: isReply ? '#fff' : '#D2F2EF',
+                background: isReply ? '#fff' : '#EEF2FF',
               }}
             >
               <div className="row sb">

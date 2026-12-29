@@ -269,7 +269,7 @@ export function QueueView({
       </div>
 
       <section className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div className="row" style={{ background: '#D8E8E8', padding: '12px 18px' }}>
+        <div className="row" style={{ background: '#E2E8F0', padding: '12px 18px' }}>
           <b>
             {selectedCount
               ? `${selectedCount} selected`
@@ -466,7 +466,7 @@ export function QueueView({
               {rows.map((x) => (
                 <tr
                   key={x.id}
-                  style={ui.ck[x.id] ? { background: '#E6F1F1' } : undefined}
+                  style={ui.ck[x.id] ? { background: '#EEF2FF' } : undefined}
                 >
                   <td>
                     <input

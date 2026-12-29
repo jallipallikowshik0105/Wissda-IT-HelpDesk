@@ -243,7 +243,7 @@ export function LogsView({ state, ui, onUiChange, onOpenIncident }) {
           )}
           <section
             style={{
-              background: 'var(--ink)',
+              background: 'var(--deep)',
               color: '#fff',
               borderRadius: 14,
               padding: 22,
@@ -255,7 +255,7 @@ export function LogsView({ state, ui, onUiChange, onOpenIncident }) {
                 margin: '12px 0 0',
                 whiteSpace: 'pre-wrap',
                 font: '14px/1.55 ui-monospace, Consolas, monospace',
-                color: '#BFEFEA',
+                color: '#C7D2FE',
               }}
             >
               {firstAi ? firstAi.json : 'No calls match.'}

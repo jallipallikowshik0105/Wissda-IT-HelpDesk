@@ -207,7 +207,9 @@ function HelpdeskApp() {
   const patchUi = (patch) => setUi((prev) => ({ ...prev, ...patch }));
 
   const navigate = (nextView) => {
-    if (nextView === 'settings' && currentUser?.role !== 'Admin') return;
+    if ((nextView === 'settings' || nextView === 'logs') && currentUser?.role !== 'Admin') {
+      return;
+    }
     setView(nextView);
     window.scrollTo(0, 0);
   };
@@ -236,7 +238,7 @@ function HelpdeskApp() {
           background: 'var(--deep)',
           display: 'grid',
           placeItems: 'center',
-          color: '#D3E8E8',
+          color: '#C7D2FE',
           fontWeight: 600,
         }}
       >
@@ -323,6 +325,7 @@ function HelpdeskApp() {
             ui={ui}
             mailbox={mailbox}
             busy={busy}
+            showDashboard={currentUser.role !== 'Viewer'}
             onUiChange={patchUi}
             onOpenIncident={openIncident}
             onOpenTab={openTab}
@@ -378,7 +381,7 @@ function HelpdeskApp() {
           />
         )}
 
-        {view === 'logs' && (
+        {view === 'logs' && currentUser.role === 'Admin' && (
           <LogsView
             state={data}
             ui={ui}

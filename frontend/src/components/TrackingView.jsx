@@ -43,14 +43,13 @@ export function TrackingView({ ticketId, token }) {
         <div className="brand-btn" style={{ cursor: 'default' }}>
           <img src="/wissda-logo.png" alt="Wissda" className="brand-logo" />
         </div>
-        <div style={{ flex: 1, color: '#D3E8E8', fontWeight: 600 }}>
+        <div style={{ flex: 1, color: '#475569', fontWeight: 600 }}>
           Ticket Status Tracker <span className="storage-badge">View only</span>
         </div>
         {ticket && (
           <button
             type="button"
-            className="b d"
-            style={{ minHeight: 36, padding: '4px 12px', fontSize: 14 }}
+            className="b hdr"
             disabled={refreshing}
             onClick={() => load(true)}
           >
@@ -89,7 +88,7 @@ export function TrackingView({ ticketId, token }) {
                       <StatePill text={ticket.state} />
                     </div>
                     <h1>{ticket.subj}</h1>
-                    <p style={{ color: '#D3E8E8', fontSize: 16, marginTop: 4 }}>
+                    <p style={{ color: '#C7D2FE', fontSize: 16, marginTop: 4 }}>
                       Opened by {ticket.caller} · {fmt(ticket.created)} IST
                     </p>
                   </div>

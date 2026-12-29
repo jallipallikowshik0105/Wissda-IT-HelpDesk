@@ -8,6 +8,7 @@ export function HomeView({
   ui,
   mailbox,
   busy,
+  showDashboard = true,
   onUiChange,
   onOpenIncident,
   onOpenTab,
@@ -104,7 +105,10 @@ export function HomeView({
 
   return (
     <>
-      <section className="hero">
+      <section
+        className="hero"
+        style={showDashboard ? undefined : { minHeight: 'calc(100vh - 68px)', display: 'grid', alignItems: 'center' }}
+      >
         <div>
           <div className="st" style={{ gap: 18 }}>
             <h1>What&apos;s not working today?</h1>
@@ -127,7 +131,7 @@ export function HomeView({
             </div>
             <p>
               Prefer email? Send a message to{' '}
-              <b style={{ color: 'var(--sun)' }}>
+              <b style={{ color: '#A5B4FC' }}>
                 {mailbox || 'the IT help desk mailbox'}
               </b>{' '}
               and we&apos;ll reply with an incident number and troubleshooting steps.
@@ -234,6 +238,7 @@ export function HomeView({
         </div>
       </section>
 
+      {showDashboard && (
       <div className="wrap">
         <div className="row sb">
           <div>
@@ -303,19 +308,19 @@ export function HomeView({
           <button
             type="button"
             onClick={() => onOpenTab('All', false)}
-            style={{ background: 'var(--ink)', color: '#fff' }}
+            style={{ background: 'var(--deep)', color: '#fff' }}
           >
             <b>Total incidents</b>
             <div className="big">{filtered.length}</div>
             {filtered.filter((x) => x.ch === 'Email').length} email,{' '}
             {filtered.filter((x) => x.ch === 'Chat').length} chat
           </button>
-          <div style={{ background: '#9FE3DC' }}>
+          <div style={{ background: '#E0E7FF', color: '#1E1B4B' }}>
             <b>Solved by AI</b>
             <div className="big">{Math.round((aiSolved.length / totalDenom) * 100)}%</div>
             {aiSolved.length} with no technician
           </div>
-          <div style={{ background: '#BFEBCB' }}>
+          <div style={{ background: '#D1FAE5', color: '#064E3B' }}>
             <b>Within SLA</b>
             <div className="big">
               {Math.round(((filtered.length - missedCount) / totalDenom) * 100)}%
@@ -325,7 +330,7 @@ export function HomeView({
           <button
             type="button"
             onClick={() => onOpenTab('On hold', false)}
-            style={{ background: '#FFDF8F' }}
+            style={{ background: '#FEF3C7', color: '#78350F' }}
           >
             <b>On hold, {state.cfg.days}-day timer</b>
             <div className="big">{countState('On hold')}</div>
@@ -334,13 +339,13 @@ export function HomeView({
           <button
             type="button"
             onClick={() => onOpenTab('In progress', false)}
-            style={{ background: '#C3D6FF' }}
+            style={{ background: '#DBEAFE', color: '#1E3A8A' }}
           >
             <b>In progress</b>
             <div className="big">{countState('In progress')}</div>
             Reopened or escalated
           </button>
-          <div style={{ background: '#fff' }}>
+          <div style={{ background: '#fff', border: '1px solid var(--line)' }}>
             <b>First response</b>
             <div className="big">
               {Math.floor(avgResp / 60)}m {avgResp % 60}s
@@ -591,6 +596,7 @@ export function HomeView({
           </section>
         </div>
       </div>
+      )}
     </>
   );
 }
