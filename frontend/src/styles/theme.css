@@ -429,27 +429,50 @@ tbody tr {
   border-color: rgba(255, 130, 0, 0.6);
 }
 
+@property --chat-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes chatNeonSpin {
+  to {
+    --chat-angle: 360deg;
+  }
+}
+
 .chat {
-  background: #FFFFFF;
+  position: relative;
+  background:
+    linear-gradient(#FFFFFF, #FFFFFF) padding-box,
+    conic-gradient(
+      from var(--chat-angle),
+      rgba(56, 189, 248, 0.25),
+      #38BDF8,
+      #818CF8,
+      #22D3EE,
+      rgba(56, 189, 248, 0.25)
+    ) border-box;
+  border: 2.5px solid transparent;
   color: var(--ink);
   border-radius: 18px;
   overflow: hidden;
-  border: 2px solid #FF8200;
+  animation: chatNeonSpin 6s linear infinite;
   box-shadow:
-    0 0 0 1px rgba(255, 130, 0, 0.35),
-    0 0 28px rgba(255, 130, 0, 0.28),
-    0 24px 56px rgba(0, 0, 0, 0.45);
+    0 0 22px rgba(56, 189, 248, 0.3),
+    0 0 46px rgba(99, 102, 241, 0.18),
+    0 24px 56px rgba(0, 0, 0, 0.48);
 }
 
 .chat .top {
-  background: #0F141D;
+  background: #0B132B;
   color: #FFFFFF;
-  border-bottom: 2px solid #FF8200;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.45);
   padding: 11px 20px;
 }
 
 .chat .top .ln {
-  color: #FFAD54 !important;
+  color: #7DD3FC !important;
 }
 
 .msgs {
